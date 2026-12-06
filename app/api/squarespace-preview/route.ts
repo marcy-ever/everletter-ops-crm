@@ -54,7 +54,7 @@ export async function GET() {
       const isBirthdayPostcard = /birthday.*postcard|postcard.*birthday/i.test(products.join(" "));
       const isNorthPoleLetter = /personalized christmas letter from the north pole/i.test(products.join(" "));
       const character = isBirthdayPostcard ? "Birthday Postcard" : isNorthPoleLetter ? "North Pole" : normalizeCharacter(displayValue(selectedCharacter?.value) || products.join(" "));
-      const plan = isBirthdayPostcard || isNorthPoleLetter ? "One-time" : normalizePlan(displayValue(selectedPlan?.value) || products.join(" "));
+      const plan = isBirthdayPostcard || isNorthPoleLetter ? "One-time" : normalizePlan(displayValue(selectedPlan?.value) || products.join(" "), character);
       const recipientName = displayValue(selectedRecipient?.value);
       const giftMessage = displayValue(selectedGiftMessage?.value);
       const birthdayDate = normalizeBirthdayDate(displayValue(selectedBirthday?.value));

@@ -53,6 +53,7 @@ export function buildSeedFromSpreadsheet(rows: Record<string, unknown>[], source
       const orderDate = spreadsheetDateToIso(getSpreadsheetValue(raw, 'Original Order Date', 'Original Order date', 'Order Date'));
       const shipDate = spreadsheetDateToIso(getSpreadsheetValue(raw, 'Ship Date', 'Mailing Date'));
       const endDate = spreadsheetDateToIso(getSpreadsheetValue(raw, 'End Date', 'End date'));
+      const character = normalizeCharacter(getSpreadsheetValue(raw, 'Character'));
       return {
         sourceRow,
         orderNumber,
@@ -60,11 +61,11 @@ export function buildSeedFromSpreadsheet(rows: Record<string, unknown>[], source
         endDate,
         recipientName: recipient.name,
         address: recipient.address,
-        character: normalizeCharacter(getSpreadsheetValue(raw, 'Character')),
+        character,
         letterNumber: compactNumber(getSpreadsheetValue(raw, 'Letter Number', 'Letter #')),
         shipDate,
         suggestedShipDate: nearestBatchDate(shipDate),
-        plan: normalizePlan(getSpreadsheetValue(raw, 'Subscription', 'Plan')),
+        plan: normalizePlan(getSpreadsheetValue(raw, 'Subscription', 'Plan'), character),
         status: normalizeStatus(getSpreadsheetValue(raw, 'Status')),
         notes: String(getSpreadsheetValue(raw, 'Notes') || '').trim(),
         active: normalizeBoolean(getSpreadsheetValue(raw, 'Active?', 'Active')),

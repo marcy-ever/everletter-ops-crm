@@ -266,7 +266,7 @@ export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEn
             <article key={item.subscriptionId}>
               <div className="profile-progress-character">
                 <strong>{item.character}</strong>
-                <span>{item.plan}</span>
+                <span>{item.character === "Teacup Series" ? "One-time · 3 months" : item.plan}</span>
               </div>
               <dl>
                 {item.plan === "Month-to-month" ? (

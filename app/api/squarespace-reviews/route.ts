@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getDb } from "@/db";
 import { auditEvents, squarespaceOrderReviews, subscribers } from "@/db/schema";
 import { normalizeNorthPolePreviewOrder, type SquarespacePreviewOrder } from "@/lib/domain/squarespace-preview";
+import { normalizeCharacter } from "@/lib/domain/characters";
 
 export async function GET() {
   const db = getDb();
@@ -16,7 +17,9 @@ export async function GET() {
     byEmail.set(email, byEmail.has(email) ? null : customer.id);
   }
   return Response.json({ reviews: rows.map((row) => {
-    const order = normalizeNorthPolePreviewOrder(row.order as SquarespacePreviewOrder);
+    const saved = normalizeNorthPolePreviewOrder(row.order as SquarespacePreviewOrder);
+    const isTeacup = normalizeCharacter(saved.character) === "Teacup Series" || normalizeCharacter(saved.products.join(" ")) === "Teacup Series";
+    const order = isTeacup ? { ...saved, character: "Teacup Series", plan: "One-time", warnings: saved.warnings.filter((warning) => !/^(character|plan) needs review$/i.test(warning)) } : saved;
     return { ...row, order: { ...order, subscriberId: byEmail.get(order.customerEmail.trim().toLowerCase()) || undefined } };
   }) });
 }

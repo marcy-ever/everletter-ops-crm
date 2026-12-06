@@ -14,7 +14,8 @@ export type Plan = "Month-to-month" | "6-month" | "12-month" | "One-time" | "Nee
 // spreadsheet data isn't consistent about this. Order matters: checked
 // most-specific-first (12 before 6, since "612-month" would otherwise be
 // ambiguous - not a real case, but the check order is deliberate either way).
-export function normalizePlan(value: unknown): Plan {
+export function normalizePlan(value: unknown, character?: string): Plan {
+  if (character === "Teacup Series") return "One-time";
   const raw = String(value || "").trim();
   const lower = raw.toLowerCase();
   if (!raw) return "Needs Review";
