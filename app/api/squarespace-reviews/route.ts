@@ -31,9 +31,16 @@ export async function GET() {
   return Response.json({ reviews: rows.map((row) => {
     const saved = normalizeNorthPolePreviewOrder(row.order as SquarespacePreviewOrder);
     const isTeacup = normalizeCharacter(saved.character) === "Teacup Series" || normalizeCharacter(saved.products.join(" ")) === "Teacup Series";
-    const order = isTeacup ? { ...saved, character: "Teacup Series", plan: "One-time", warnings: saved.warnings.filter((warning) => !/^(character|plan) needs review$/i.test(warning)) } : saved;
-    const email = order.customerEmail.trim().toLowerCase();
+    const email = saved.customerEmail.trim().toLowerCase();
     const subscriberId = byEmail.get(email) || undefined;
+    const recipient = saved.recipientName.trim().toLowerCase();
+    const priorLetters = subscriberId ? historyBySubscriber.get(subscriberId) ?? [] : [];
+    const hasMarleyHistory = priorLetters.some((entry) => entry.recipient.trim().toLowerCase() === recipient && entry.character.toLowerCase() === "marley");
+    // Piper's December 2 order is the first purchase in the Gazette series.
+    const isNewGazette = saved.character === "Marley" && saved.createdOn.slice(0, 10) >= "2026-12-02" &&
+      !!recipient && !!email && byEmail.get(email) !== null && !hasMarleyHistory && !recordedNumbers.has(saved.orderNumber);
+    const order = isTeacup ? { ...saved, character: "Teacup Series", plan: "One-time", warnings: saved.warnings.filter((warning) => !/^(character|plan) needs review$/i.test(warning)) }
+      : isNewGazette ? { ...saved, character: "Gazette" } : saved;
     const monthly = order.plan === "Month-to-month";
     const matches = monthly && subscriberId ? (historyBySubscriber.get(subscriberId) ?? []).filter((entry) =>
       entry.recipient.trim().toLowerCase() === order.recipientName.trim().toLowerCase() &&

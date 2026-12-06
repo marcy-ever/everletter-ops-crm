@@ -143,7 +143,7 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       <label>ZIP<input name="postalCode" defaultValue={order.postalCode || ""} /></label>
       </fieldset>
       <fieldset className="order-review-fields"><legend>Subscription</legend>
-      <label>Character<select name="character" defaultValue={order.character}>{["Marley", "Old Marley", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"].map((value) => <option key={value}>{value}</option>)}</select></label>
+      <label>Character<select name="character" defaultValue={order.character}>{["Marley", "Old Marley", "Gazette", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"].map((value) => <option key={value}>{value}</option>)}</select></label>
       <label>Plan<select name="plan" defaultValue={order.plan}>{["Month-to-month", "6-month", "12-month", "One-time"].map((value) => <option key={value}>{value}</option>)}</select></label>
       {order.character !== "Birthday Postcard" && <label>First mailing date<input name="firstShipDate" type="date" min={orderDate} /><small>Optional. Later letters follow the regular batch schedule.</small></label>}
       {order.character === "Birthday Postcard" && <label>Child&apos;s birthday<input name="birthdayDate" type="date" defaultValue={order.birthdayDate || ""} required /><small>Mail date is automatically set to 10 days before.</small></label>}

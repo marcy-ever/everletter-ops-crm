@@ -7,7 +7,7 @@ import { buildMailingId, buildRecipientId, buildSubscriberId, buildSubscriptionI
 import { plannedLetterCountForOrder } from "@/lib/domain/plans";
 import { birthdayPostcardMailDate, giftMessageForOrder, normalizeBirthdayDate, normalizeNorthPolePreviewOrder, type SquarespaceImportInput } from "@/lib/domain/squarespace-preview";
 
-const CHARACTERS = new Set(["Marley", "Old Marley", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"]);
+const CHARACTERS = new Set(["Marley", "Old Marley", "Gazette", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"]);
 const PLANS = new Set(["Month-to-month", "6-month", "12-month", "One-time"]);
 
 export async function POST(request: Request) {

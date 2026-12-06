@@ -69,7 +69,7 @@ export async function GET() {
       if (!customerName) warnings.push("Missing customer name");
       if (!addressText(address)) warnings.push("Missing mailing address");
       if (!products.length) warnings.push("No products found");
-      if (character === "Needs Review" || !["Marley", "Old Marley", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"].includes(character)) warnings.push("Character needs review");
+      if (character === "Needs Review" || !["Marley", "Old Marley", "Gazette", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"].includes(character)) warnings.push("Character needs review");
       if (isNorthPoleLetter && !childFirstName) warnings.push("Child's first name needs review");
       if (isNorthPoleLetter && !preferredWoodlandCharacter) warnings.push("Preferred woodland character needs review");
       if (isBirthdayPostcard && !birthdayDate) warnings.push("Birthday date needs review");
