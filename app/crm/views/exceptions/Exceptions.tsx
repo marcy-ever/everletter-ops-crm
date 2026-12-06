@@ -35,7 +35,7 @@ import { batchDatesForOrder } from "@/lib/domain/batch-dates";
 import { exceptionReviewKey } from "@/lib/domain/keys";
 import type { DatasetException } from "@/lib/domain/dataset";
 import type { BatchPhotoReviewState } from "@/lib/client/batch-mailing-photos";
-import { giftMessageForOrder, type SquarespaceImportInput, type SquarespaceOrderReviewState } from "@/lib/domain/squarespace-preview";
+import { giftMessageForOrder, withCheckoutMailingAddress, type SquarespaceImportInput, type SquarespaceOrderReviewState } from "@/lib/domain/squarespace-preview";
 
 export interface ExceptionsProps {
   rows: DatasetException[];
@@ -78,7 +78,8 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
   if (!state?.reviews.length) return null;
   return <section className="photo-review-section" aria-label="Squarespace orders needing review">
     <div className="panel-head"><h3>Squarespace Orders</h3><span className="panel-count">{state.reviews.length} open</span></div>
-    <div className="order-review-queue">{state.reviews.map(({ id, order }) => {
+    <div className="order-review-queue">{state.reviews.map(({ id, order: stagedOrder }) => {
+      const order = withCheckoutMailingAddress(stagedOrder);
       const giftMessage = giftMessageForOrder(order);
       const orderDate = order.createdOn.slice(0, 10);
       const standardStart = !order.subscriberId && order.character !== "Birthday Postcard" && /^\d{4}-\d{2}-\d{2}$/.test(orderDate) && Number.isFinite(Date.parse(orderDate))

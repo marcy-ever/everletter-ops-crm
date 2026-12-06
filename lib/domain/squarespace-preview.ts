@@ -66,6 +66,26 @@ function detailValue(details: string[], label: RegExp): string {
   return detail?.replace(/^[^:]*:\s*/, "").trim() || "";
 }
 
+export function withCheckoutMailingAddress(order: SquarespacePreviewOrder): SquarespacePreviewOrder {
+  if (order.addressLine1?.trim() || order.shippingAddress.trim()) return order;
+  const address = detailValue(order.details, /^where should the letters be mailed\?$/i);
+  if (!address) return order;
+
+  // Split from the end so apartment and suite details stay with the street.
+  const match = address.match(/^(.+?),\s*([^,]+),\s*([A-Za-z ]+?)\s+(\d{5}(?:-\d{4})?)(?:\s*,?\s*(?:US|USA|United States))?$/i);
+  if (!match || !/\d/.test(match[1])) return order;
+  const [, street, city, state, zip] = match;
+  return {
+    ...order,
+    shippingAddress: address,
+    addressLine1: street.trim(),
+    city: city.trim(),
+    addressState: state.trim(),
+    postalCode: zip,
+    warnings: order.warnings.filter((warning) => warning !== "Missing mailing address"),
+  };
+}
+
 export function normalizeNorthPolePreviewOrder(order: SquarespacePreviewOrder): SquarespacePreviewOrder {
   if (!/personalized christmas letter from the north pole/i.test(order.products.join(" "))) return order;
   const childFirstName = order.childFirstName?.trim() || detailValue(order.details, /child(?:'|’)?s first name|child first name/i);
