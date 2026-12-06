@@ -88,7 +88,9 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       <summary className="order-review-summary">
         <span><strong>{order.recipientName || order.customerName}</strong><small>#{order.orderNumber}</small></span>
         <span>{order.character} · {order.plan}</span>
-        <span data-first-mailing>{standardStart ? `Proposed ${formatDate(standardStart)}` : "Preview for date"}</span>
+        <span data-first-mailing>{order.existing ? "Already in CRM" : order.renewalProgress
+          ? <><strong>Next letters {order.renewalProgress.lastScheduledLetter + 1}–{order.renewalProgress.lastScheduledLetter + 2}</strong><small>{order.renewalProgress.lastMailedLetter ? `Last mailed: Letter ${order.renewalProgress.lastMailedLetter}` : "No mailed letter recorded"}</small></>
+          : order.renewalNeedsMatch ? "Check mailing history" : standardStart ? `Proposed ${formatDate(standardStart)}` : "Preview for date"}</span>
         <span className={order.warnings.length ? "order-review-warning" : ""}>{order.warnings[0] || "Ready to review"}{order.warnings.length > 1 ? ` +${order.warnings.length - 1}` : ""}</span>
       </summary>
       <form className="squarespace-order-card order-review-form" onSubmit={async (event) => {
@@ -126,6 +128,7 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       if (submit) submit.textContent = "Preview mailings";
     }}>
       {!!order.warnings.length && <div className="squarespace-warnings">{order.warnings.join(" · ")}</div>}
+      {order.renewalNeedsMatch && <div className="squarespace-warnings">This buyer is already in the CRM. Check the recipient’s mailing history before importing.</div>}
       <fieldset className="order-review-fields"><legend>Customer</legend>
       <label>Customer name<input name="customerName" defaultValue={order.customerName === "Missing name" ? "" : order.customerName} required /></label>
       <label>Email<input name="email" type="email" defaultValue={order.customerEmail} required /></label>
@@ -149,7 +152,7 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       <label>Gift message for Letter 1<textarea name="giftMessage" defaultValue={giftMessage} placeholder="None" /></label>
       {!!giftMessage && <div className="squarespace-warnings">Handwrite this in Letter 1 before mailing.</div>}
       <div data-import-preview role="status" style={{ whiteSpace: "pre-line" }} />
-      <div className="profile-actions"><button type="submit" className="profile-button">Preview mailings</button><button type="button" className="btn secondary" onClick={async (event) => { if (!window.confirm(`Ignore Squarespace order #${order.orderNumber}?`)) return; const form = event.currentTarget.closest("form"); const error = form?.querySelector("[data-squarespace-import-error]"); try { await onIgnore(id); } catch (caught) { if (error) error.textContent = caught instanceof Error ? caught.message : "Could not ignore this order."; } }}>Ignore Order</button></div><small role="alert" data-squarespace-import-error />
+      <div className="profile-actions"><button type="submit" className="profile-button" disabled={order.existing}>Preview mailings</button><button type="button" className="btn secondary" onClick={async (event) => { if (!window.confirm(`Ignore Squarespace order #${order.orderNumber}?`)) return; const form = event.currentTarget.closest("form"); const error = form?.querySelector("[data-squarespace-import-error]"); try { await onIgnore(id); } catch (caught) { if (error) error.textContent = caught instanceof Error ? caught.message : "Could not ignore this order."; } }}>Ignore Order</button></div><small role="alert" data-squarespace-import-error />
     </form></details>})}</div>
   </section>;
 }

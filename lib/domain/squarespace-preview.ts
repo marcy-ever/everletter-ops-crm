@@ -13,6 +13,8 @@ export interface SquarespacePreviewOrder {
   recipientName: string; character: string; plan: string;
   existing: boolean; staged?: boolean; reviewStatus?: "Pending" | "Imported" | "Ignored"; warnings: string[];
   subscriberId?: string;
+  renewalProgress?: { lastScheduledLetter: number; lastMailedLetter: number | null };
+  renewalNeedsMatch?: boolean;
 }
 
 export interface SquarespaceImportInput {

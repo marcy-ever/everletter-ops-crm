@@ -9,7 +9,7 @@ import { saveStatusOverrides } from "@/lib/client/local-overrides";
 import { changeSubscriptionCharacter, saveSharedDataset, saveSharedState } from "@/lib/client/shared-state-client";
 import { loadCustomerActivity } from "@/lib/client/customer-activity";
 import { loadMailingProofs, uploadMailingProof } from "@/lib/client/mailing-proofs";
-import { confirmBatchPhotoReview, deleteBatchPhotoReview, loadBatchPhotoReviews, uploadBatchMailingPhoto } from "@/lib/client/batch-mailing-photos";
+import { uploadBatchMailingPhoto } from "@/lib/client/batch-mailing-photos";
 import { ignoreSquarespaceReview, importSquarespaceReview, loadSquarespacePreview, loadSquarespaceReviews, stageSquarespaceOrder, syncNewSquarespaceOrders } from "@/lib/client/squarespace-preview";
 import { loadMarketingAddresses } from "@/lib/client/marketing-addresses";
 import { mailingKey } from "@/lib/domain/keys";
@@ -298,7 +298,6 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
       <Exceptions
         rows={rows}
         today={todayIso(new Date())}
-        photoReviews={state.batchPhotoReviews}
         squarespaceReviews={state.squarespaceOrderReviews}
         onImportSquarespaceReview={async (reviewId, input, options) => {
           const result = await importSquarespaceReview(reviewId, input, options);
@@ -309,15 +308,6 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
           await ignoreSquarespaceReview(reviewId);
           if (state.squarespaceOrderReviews) state.squarespaceOrderReviews.reviews = state.squarespaceOrderReviews.reviews.filter((review) => review.id !== reviewId);
           render(state, notifyViewChanged);
-        }}
-        onConfirmPhotoReview={async (reviewId, mailingId) => {
-          await confirmBatchPhotoReview(reviewId, mailingId);
-          if (state.batchPhotoReviews) state.batchPhotoReviews.reviews = state.batchPhotoReviews.reviews.filter((review) => review.id !== reviewId);
-          render(state, notifyViewChanged);
-        }}
-        onDeletePhotoReview={async (reviewId) => {
-          await deleteBatchPhotoReview(reviewId);
-          refreshBatchPhotoReviews();
         }}
         onReview={(key) => {
           state.reviewed.add(key);
@@ -909,17 +899,6 @@ function refreshCustomerActivity(subscriberId: string): void {
     });
 }
 
-function refreshSubscriberProofs(subscriberId: string): void {
-  state.proofsBySubscriber[subscriberId] = { loading: true, failed: false, proofs: state.proofsBySubscriber[subscriberId]?.proofs ?? [] };
-  loadMailingProofs({ subscriberId }).then((proofs) => {
-    state.proofsBySubscriber[subscriberId] = { loading: false, failed: false, proofs };
-    notifyViewChanged();
-  }).catch(() => {
-    state.proofsBySubscriber[subscriberId] = { loading: false, failed: true, proofs: [] };
-    notifyViewChanged();
-  });
-}
-
 function refreshBatchProofs(batchDate: string): void {
   if (!batchDate) return;
   state.proofsByBatch[batchDate] = { loading: true, failed: false, proofs: state.proofsByBatch[batchDate]?.proofs ?? [] };
@@ -928,17 +907,6 @@ function refreshBatchProofs(batchDate: string): void {
     notifyViewChanged();
   }).catch(() => {
     state.proofsByBatch[batchDate] = { loading: false, failed: true, proofs: [] };
-    notifyViewChanged();
-  });
-}
-
-function refreshBatchPhotoReviews(): void {
-  state.batchPhotoReviews = { loading: true, failed: false, reviews: state.batchPhotoReviews?.reviews ?? [], options: state.batchPhotoReviews?.options ?? [] };
-  loadBatchPhotoReviews().then(({ reviews, options }) => {
-    state.batchPhotoReviews = { loading: false, failed: false, reviews, options };
-    notifyViewChanged();
-  }).catch(() => {
-    state.batchPhotoReviews = { loading: false, failed: true, reviews: [], options: [] };
     notifyViewChanged();
   });
 }
@@ -1017,21 +985,12 @@ export default function CrmApp({ driveConfig: configuredDriveConfig }: { driveCo
     if (activeView === "sync" && !state.squarespacePreview) refreshSquarespacePreview();
   }, [activeView, viewSnapshot]);
 
-  useEffect(() => {
-    if (activeView !== "exceptions") return;
-    refreshBatchPhotoReviews();
-    const timer = window.setInterval(refreshBatchPhotoReviews, 15_000);
-    return () => window.clearInterval(timer);
-  }, [activeView]);
 
   useEffect(() => {
     if (activeView === "marketing" && !state.marketingAddresses) refreshMarketingAddresses();
   }, [activeView, viewSnapshot]);
 
   useEffect(() => {
-    if (activeView === "subscribers" && state.selectedSubscriberId && !state.proofsBySubscriber[state.selectedSubscriberId]) {
-      refreshSubscriberProofs(state.selectedSubscriberId);
-    }
     if (activeView === "bins" && state.seed) {
       const batchDate = computeBinsData(state.seed, state.statusOverrides, state.reviewed, state.componentOverrides, state.batchFilter, state.query, todayIso(new Date())).batchDate;
       if (batchDate && !state.proofsByBatch[batchDate]) refreshBatchProofs(batchDate);

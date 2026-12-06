@@ -1,7 +1,7 @@
-import { desc, eq } from "drizzle-orm";
+import { desc, eq, inArray } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb } from "@/db";
-import { auditEvents, squarespaceOrderReviews, subscribers } from "@/db/schema";
+import { auditEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } from "@/db/schema";
 import { normalizeNorthPolePreviewOrder, type SquarespacePreviewOrder } from "@/lib/domain/squarespace-preview";
 import { normalizeCharacter } from "@/lib/domain/characters";
 
@@ -16,11 +16,33 @@ export async function GET() {
     if (!email) continue;
     byEmail.set(email, byEmail.has(email) ? null : customer.id);
   }
+  const subscriberIds = [...byEmail.values()].filter((id): id is string => id !== null);
+  const history = subscriberIds.length ? await db.select({
+    subscriberId: subscriptions.subscriberId, subscriptionId: subscriptions.id,
+    recipient: subscriptions.recipientName, character: subscriptions.character,
+    letter: mailings.letterNumber, status: mailings.status,
+  }).from(subscriptions).leftJoin(mailings, eq(mailings.subscriptionId, subscriptions.id))
+    .where(inArray(subscriptions.subscriberId, subscriberIds)) : [];
+  const historyBySubscriber = Map.groupBy(history, (entry) => entry.subscriberId);
+  const orderNumbers = [...new Set(rows.map((row) => (row.order as SquarespacePreviewOrder).orderNumber))];
+  const recordedOrders = orderNumbers.length ? await db.select({ number: orders.externalOrderNumber }).from(orders)
+    .where(inArray(orders.externalOrderNumber, orderNumbers)) : [];
+  const recordedNumbers = new Set(recordedOrders.map((order) => order.number));
   return Response.json({ reviews: rows.map((row) => {
     const saved = normalizeNorthPolePreviewOrder(row.order as SquarespacePreviewOrder);
     const isTeacup = normalizeCharacter(saved.character) === "Teacup Series" || normalizeCharacter(saved.products.join(" ")) === "Teacup Series";
     const order = isTeacup ? { ...saved, character: "Teacup Series", plan: "One-time", warnings: saved.warnings.filter((warning) => !/^(character|plan) needs review$/i.test(warning)) } : saved;
-    return { ...row, order: { ...order, subscriberId: byEmail.get(order.customerEmail.trim().toLowerCase()) || undefined } };
+    const email = order.customerEmail.trim().toLowerCase();
+    const subscriberId = byEmail.get(email) || undefined;
+    const monthly = order.plan === "Month-to-month";
+    const matches = monthly && subscriberId ? (historyBySubscriber.get(subscriberId) ?? []).filter((entry) =>
+      entry.recipient.trim().toLowerCase() === order.recipientName.trim().toLowerCase() &&
+      entry.character.toLowerCase() === order.character.toLowerCase()) : [];
+    const matchedOnce = new Set(matches.map((entry) => entry.subscriptionId)).size === 1;
+    const lastScheduledLetter = Math.max(0, ...matches.map((entry) => entry.letter ?? 0));
+    const lastMailedLetter = Math.max(0, ...matches.filter((entry) => entry.status === "Mailed").map((entry) => entry.letter ?? 0));
+    const renewalProgress = matchedOnce && lastScheduledLetter ? { lastScheduledLetter, lastMailedLetter: lastMailedLetter || null } : undefined;
+    return { ...row, order: { ...order, existing: recordedNumbers.has(order.orderNumber), subscriberId, renewalProgress, renewalNeedsMatch: monthly && byEmail.has(email) && !renewalProgress } };
   }) });
 }
 

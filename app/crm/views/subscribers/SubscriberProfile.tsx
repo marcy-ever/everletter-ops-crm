@@ -32,7 +32,6 @@ import { mailingKey } from "@/lib/domain/keys";
 import { MAILING_STATUSES } from "@/lib/domain/mailing-rules";
 import type { CustomerActivityEvent, CustomerActivityState } from "@/lib/client/customer-activity";
 import type { MailingProof } from "@/lib/client/mailing-proofs";
-import ProofGallery from "../../components/ProofGallery";
 import { EVERLETTER_CHARACTERS } from "@/lib/domain/characters";
 import { statusClass, number } from "../../format";
 import type { ProfileMailingRow, SubscriberProfileData } from "./subscribers-selectors";
@@ -120,7 +119,7 @@ function CustomerActivity({ activity, onRefresh }: { activity: CustomerActivityS
   );
 }
 
-export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEnvelope, onMarkPrinted, onMarkAshley, onNeedsDoneChange, onEmailChange, onLetterNumberChange, onShipDateChange, onMailingStatusChange, onCustomerStatusChange, selectedSubscriptionId, onSubscriptionChange, onCharacterChange, activity, onRefreshActivity, proofs }: SubscriberProfileProps) {
+export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEnvelope, onMarkPrinted, onMarkAshley, onNeedsDoneChange, onEmailChange, onLetterNumberChange, onShipDateChange, onMailingStatusChange, onCustomerStatusChange, selectedSubscriptionId, onSubscriptionChange, onCharacterChange, activity, onRefreshActivity }: SubscriberProfileProps) {
   const { subscriber, allRows, openRows } = data;
   const recipient = [...new Set(allRows.map((row) => row.recipientName).filter(Boolean))].join(", ") || subscriber.displayName;
   const isActive = subscriber.status === "Active";
@@ -472,7 +471,6 @@ export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEn
         )}
       </div>
       <CustomerActivity activity={activity} onRefresh={onRefreshActivity} />
-      <ProofGallery proofs={proofs} />
     </aside>
   );
 }
