@@ -72,12 +72,13 @@ export function withCheckoutMailingAddress(order: SquarespacePreviewOrder): Squa
   if (!address) return order;
 
   // Split from the end so apartment and suite details stay with the street.
-  const match = address.match(/^(.+?),\s*([^,]+),\s*([A-Za-z ]+?)\s+(\d{5}(?:-\d{4})?)(?:\s*,?\s*(?:US|USA|United States))?$/i);
+  const domesticAddress = address.replace(/(?:,\s*|\s+)(?:U\.?S\.?(?:A\.?)?|United (?:States(?: of America)?|Staes))$/i, "");
+  const match = domesticAddress.match(/^(.+?),\s*([^,]+),\s*([A-Za-z ]+?)\s+(\d{5}(?:-\d{4})?)$/);
   if (!match || !/\d/.test(match[1])) return order;
   const [, street, city, state, zip] = match;
   return {
     ...order,
-    shippingAddress: address,
+    shippingAddress: domesticAddress,
     addressLine1: street.trim(),
     city: city.trim(),
     addressState: state.trim(),
