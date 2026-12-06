@@ -1,5 +1,6 @@
 export interface MarketingAddressRow {
   subscriberId: string;
+  orderId: string;
   buyerName: string;
   email: string;
   orderNumber: string;

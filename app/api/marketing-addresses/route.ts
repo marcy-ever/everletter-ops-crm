@@ -1,4 +1,4 @@
-import { asc, eq, isNotNull } from "drizzle-orm";
+import { asc, eq } from "drizzle-orm";
 import { getDb } from "@/db";
 import { orders, subscribers, subscriptions } from "@/db/schema";
 
@@ -8,6 +8,7 @@ function address(parts: Array<string | null>): string {
 
 export async function GET() {
   const rows = await getDb().select({
+    orderId: orders.id,
     subscriberId: subscribers.id,
     buyerName: subscribers.name,
     email: subscribers.email,
@@ -31,7 +32,6 @@ export async function GET() {
   }).from(orders)
     .innerJoin(subscriptions, eq(orders.subscriptionId, subscriptions.id))
     .innerJoin(subscribers, eq(subscriptions.subscriberId, subscribers.id))
-    .where(isNotNull(orders.billingAddressLine1))
     .orderBy(asc(subscribers.name), asc(orders.orderedAt));
 
   const today = new Date();
@@ -41,11 +41,12 @@ export async function GET() {
 
   return Response.json({ rows: rows.map((row) => ({
     subscriberId: row.subscriberId,
+    orderId: row.orderId,
     buyerName: row.buyerName,
     email: row.email,
     orderNumber: row.orderNumber,
     orderedAt: row.orderedAt?.toISOString() ?? "",
-    billingAddress: address([row.billingAddressLine1, row.billingAddressLine2, [row.billingCity, row.billingState, row.billingZip].filter(Boolean).join(", "), row.billingCountry]),
+    billingAddress: row.billingAddressLine1?.trim() ? address([row.billingAddressLine1, row.billingAddressLine2, [row.billingCity, row.billingState, row.billingZip].filter(Boolean).join(", "), row.billingCountry]) : "",
     recipientName: row.recipientName,
     mailingAddress: address([row.mailingAddressLine1, row.mailingAddressLine2, [row.mailingCity, row.mailingState, row.mailingZip].filter(Boolean).join(", ")]),
     character: row.character,
