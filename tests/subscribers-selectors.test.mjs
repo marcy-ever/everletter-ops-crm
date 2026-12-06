@@ -45,15 +45,15 @@ function mailing(overrides = {}) {
   };
 }
 
-function seedWith({ subscribers = [], mailings = [] } = {}) {
-  return { subscribers, recipients: [], subscriptions: [], orders: [], mailings, exceptions: [], automationRules: [], summary: {} };
+function seedWith({ subscribers = [], recipients = [], mailings = [] } = {}) {
+  return { subscribers, recipients, subscriptions: [], orders: [], mailings, exceptions: [], automationRules: [], summary: {} };
 }
 
-test("computeSubscriberRows searches displayName/email/subscriberId/status/openMailings, and only those fields", () => {
+test("computeSubscriberRows searches recipient and purchaser details", () => {
   const sub = subscriber();
-  const seed = seedWith({ subscribers: [sub] });
-  for (const query of ["Ava Example", "ava@example.test", "SUB-1", "Active", "1"]) {
-    assert.deepEqual(computeSubscriberRows(seed, query), [sub], `query "${query}" should match`);
+  const seed = seedWith({ subscribers: [sub], recipients: [{ subscriberId: sub.subscriberId, name: "Example Recipient" }] });
+  for (const query of ["Example Recipient", "Ava Example", "ava@example.test", "SUB-1", "Active", "1"]) {
+    assert.deepEqual(computeSubscriberRows(seed, query), [{ ...sub, recipientNames: ["Example Recipient"] }], `query "${query}" should match`);
   }
   // firstOrderDate/issueCount/nextShipDate aren't in the searched field
   // list - a query matching only those should find nothing.

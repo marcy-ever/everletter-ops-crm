@@ -127,7 +127,7 @@ export function defaultComponentStatus(mailing: DatasetMailing, field: string, s
   const isPrepaid = printModeForPlan(mailing.plan) === "Prepaid bulk";
 
   if (field === "payment") return hasHighIssue ? "Needs Check" : "Active";
-  if (field === "envelope") return isPrepaid ? "In Ashley Box" : "Need Print";
+  if (field === "envelope") return isPrepaid && !mailing.orderId?.startsWith("SQ-") ? "In Ashley Box" : "Need Print";
   if (field === "letter") return isPrepaid ? "Stuffed" : "Need Print";
   if (field === "artifact") return "Need Check";
   if (field === "insert") return ["marley", "oliver"].includes(driveCharacterKey(mailing.character)) ? "Need Check" : "Not Needed";

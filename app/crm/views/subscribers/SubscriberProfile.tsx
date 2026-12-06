@@ -122,6 +122,7 @@ function CustomerActivity({ activity, onRefresh }: { activity: CustomerActivityS
 
 export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEnvelope, onMarkPrinted, onMarkAshley, onNeedsDoneChange, onEmailChange, onLetterNumberChange, onShipDateChange, onMailingStatusChange, onCustomerStatusChange, selectedSubscriptionId, onSubscriptionChange, onCharacterChange, activity, onRefreshActivity, proofs }: SubscriberProfileProps) {
   const { subscriber, allRows, openRows } = data;
+  const recipient = [...new Set(allRows.map((row) => row.recipientName).filter(Boolean))].join(", ") || subscriber.displayName;
   const isActive = subscriber.status === "Active";
   const visibleRows = selectedSubscriptionId === "all" ? allRows : allRows.filter((mailing) => mailing.subscriptionId === selectedSubscriptionId);
   const visibleOpenRows = visibleRows.filter((mailing) => mailing.status !== "Mailed" && mailing.activeState === "Active");
@@ -144,7 +145,8 @@ export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEn
       <div className="subscriber-profile-head">
         <div>
           <p className="section-label">Customer Profile</p>
-          <h3>{subscriber.displayName}</h3>
+          <h3>{recipient}</h3>
+          {recipient !== subscriber.displayName && <p>Purchaser: {subscriber.displayName}</p>}
           <label className="profile-email-field">
             <span>Email</span>
             <input type="email" defaultValue={subscriber.email} placeholder="Add customer email" onBlur={(event) => {

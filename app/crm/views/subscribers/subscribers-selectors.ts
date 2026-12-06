@@ -26,9 +26,17 @@ export function printedEnvelopeStatusForMailing(mailing: { envelopeQuantity: num
   return mailing.envelopeQuantity > 1 ? "Both Printed" : "Printed";
 }
 
-export function computeSubscriberRows(seed: Dataset, query: string): DatasetSubscriber[] {
+export function computeSubscriberRows(seed: Dataset, query: string): Array<DatasetSubscriber & { recipientNames: string[] }> {
+  const namesBySubscriber = new Map<string, Set<string>>();
+  for (const recipient of seed.recipients) {
+    if (!recipient.name.trim()) continue;
+    let names = namesBySubscriber.get(recipient.subscriberId);
+    if (!names) namesBySubscriber.set(recipient.subscriberId, names = new Set());
+    names.add(recipient.name);
+  }
   return seed.subscribers
-    .filter((subscriber) => includesText([subscriber.displayName, subscriber.email, subscriber.subscriberId, subscriber.status, subscriber.openMailings], query))
+    .map((subscriber) => ({ ...subscriber, recipientNames: [...(namesBySubscriber.get(subscriber.subscriberId) ?? [])] }))
+    .filter((subscriber) => includesText([...subscriber.recipientNames, subscriber.displayName, subscriber.email, subscriber.subscriberId, subscriber.status, subscriber.openMailings], query))
     .slice(0, 80);
 }
 

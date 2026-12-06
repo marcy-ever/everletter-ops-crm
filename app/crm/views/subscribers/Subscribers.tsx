@@ -22,7 +22,7 @@ import type { DatasetSubscriber } from "@/lib/domain/dataset";
 import SubscriberProfile, { type SubscriberProfileProps } from "./SubscriberProfile";
 
 export interface SubscribersProps {
-  rows: DatasetSubscriber[];
+  rows: Array<DatasetSubscriber & { recipientNames?: string[] }>;
   selected: DatasetSubscriber | null;
   onSelect: (subscriberId: string) => void;
   profile: SubscriberProfileProps["data"] | null;
@@ -83,12 +83,14 @@ export default function Subscribers({ rows, selected, onSelect, profile, onPrint
   );
 }
 
-function SubscriberCard({ subscriber, active, onSelect }: { subscriber: DatasetSubscriber; active: boolean; onSelect: (subscriberId: string) => void }) {
+function SubscriberCard({ subscriber, active, onSelect }: { subscriber: DatasetSubscriber & { recipientNames?: string[] }; active: boolean; onSelect: (subscriberId: string) => void }) {
+  const recipient = subscriber.recipientNames?.join(", ") || subscriber.displayName;
   return (
     <article className={`subscriber-card ${active ? "subscriber-card-active" : ""}`}>
       <div className="subscriber-card-head">
         <div>
-          <h4>{subscriber.displayName}</h4>
+          <h4>{recipient}</h4>
+          {recipient !== subscriber.displayName && <p>Purchaser: {subscriber.displayName}</p>}
           <p>{subscriber.email || "Needs email"}</p>
         </div>
         <span className="mono">{subscriber.subscriberId}</span>
