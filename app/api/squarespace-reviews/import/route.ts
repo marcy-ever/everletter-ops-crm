@@ -2,7 +2,7 @@ import { and, eq, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb } from "@/db";
 import { auditEvents, ingestionEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } from "@/db/schema";
-import { batchDatesForOrder } from "@/lib/domain/batch-dates";
+import { batchDatesForOrder, upcomingBatchDates } from "@/lib/domain/batch-dates";
 import { buildMailingId, buildRecipientId, buildSubscriberId, buildSubscriptionId } from "@/lib/domain/ids";
 import { plannedLetterCountForOrder } from "@/lib/domain/plans";
 import { birthdayPostcardMailDate, giftMessageForOrder, normalizeBirthdayDate, normalizeNorthPolePreviewOrder, type SquarespaceImportInput } from "@/lib/domain/squarespace-preview";
@@ -12,7 +12,7 @@ const PLANS = new Set(["Month-to-month", "6-month", "12-month", "One-time"]);
 
 export async function POST(request: Request) {
   try {
-    const { reviewId, input } = await request.json() as { reviewId?: number; input?: SquarespaceImportInput };
+    const { reviewId, input, preview, expected, firstShipDate } = await request.json() as { reviewId?: number; input?: SquarespaceImportInput; preview?: boolean; expected?: string; firstShipDate?: string };
     if (!Number.isInteger(reviewId) || !input) return Response.json({ error: "That order review is incomplete." }, { status: 400 });
     const email = input.email.trim().toLowerCase();
     const isBirthdayPostcard = input.character === "Birthday Postcard";
@@ -39,9 +39,34 @@ export async function POST(request: Request) {
       const duplicateOrder = await tx.select({ id: orders.id }).from(orders).where(eq(orders.externalOrderNumber, remote.orderNumber)).limit(1);
       if (duplicateOrder.length) throw new ImportError(409, "That Squarespace order is already in Everletter.");
 
+      await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`squarespace-customer:${email}`}))`);
       const subscriberMatches = await tx.select().from(subscribers).where(sql`lower(${subscribers.email}) = ${email}`).limit(2);
       if (subscriberMatches.length > 1) throw new ImportError(409, "More than one customer has this email. Please resolve the duplicate first.");
       let subscriber = subscriberMatches[0];
+      const subscriptionMatches = !subscriber || isBirthdayPostcard || isNorthPole ? [] : await tx.select().from(subscriptions).where(and(eq(subscriptions.subscriberId, subscriber.id), sql`lower(${subscriptions.recipientName}) = ${input.recipientName.trim().toLowerCase()}`, sql`lower(${subscriptions.character}) = ${input.character.toLowerCase()}`)).limit(2);
+      if (subscriptionMatches.length > 1) throw new ImportError(409, "This customer has duplicate matching subscriptions. Please resolve them first.");
+      let subscription = subscriptionMatches[0];
+      const existingMailings = subscription ? await tx.select({ letterNumber: mailings.letterNumber, scheduledDate: mailings.scheduledDate }).from(mailings).where(eq(mailings.subscriptionId, subscription.id)) : [];
+      const firstLetter = Math.max(0, ...existingMailings.map((row) => row.letterNumber || 0)) + 1;
+      const count = subscription && input.plan === "Month-to-month"
+        ? 2
+        : plannedLetterCountForOrder(input.plan, input.character);
+      const orderDate = remote.createdOn.slice(0, 10);
+      const lastShipDate = existingMailings.map((row) => row.scheduledDate ?? "").sort().at(-1) ?? "";
+      const defaultDates = batchDatesForOrder(orderDate, count);
+      const firstAvailable = firstShipDate || defaultDates[0];
+      if (firstShipDate && (typeof firstShipDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(firstShipDate) || !Number.isFinite(Date.parse(firstShipDate)) || new Date(firstShipDate).toISOString().slice(0, 10) !== firstShipDate || isBirthdayPostcard || firstShipDate < orderDate || firstShipDate <= lastShipDate)) {
+        throw new ImportError(400, "Choose a valid first mailing date on or after the order date and after any existing mailings.");
+      }
+      const dates = isBirthdayPostcard ? [birthdayPostcardMailDate(birthdayDate)] : firstShipDate
+        ? [firstShipDate, ...upcomingBatchDates(firstShipDate, 24).filter((date) => date > firstShipDate).slice(0, count - 1)]
+        : subscription
+        ? upcomingBatchDates(firstAvailable > lastShipDate ? firstAvailable : lastShipDate).filter((date) => date > lastShipDate).slice(0, count)
+        : defaultDates;
+      const plan = { subscriptionId: subscription?.id ?? null, recipientName: input.recipientName.trim(), character: input.character, firstLetter, dates };
+      const confirmation = JSON.stringify(plan);
+      if (preview) return { ...plan, confirmation };
+      if (expected !== undefined && expected !== confirmation) throw new ImportError(409, "The schedule changed. Preview this order again before applying it.");
       if (!subscriber) {
         const subscriberId = buildSubscriberId({ email, recipientName: input.recipientName, address: input.addressLine1 });
         [subscriber] = await tx.insert(subscribers).values({ id: subscriberId, email, name: input.customerName.trim() }).returning();
@@ -49,16 +74,9 @@ export async function POST(request: Request) {
         [subscriber] = await tx.update(subscribers).set({ name: input.customerName.trim() }).where(eq(subscribers.id, subscriber.id)).returning();
       }
 
-      const subscriptionMatches = isBirthdayPostcard || isNorthPole ? [] : await tx.select().from(subscriptions).where(and(eq(subscriptions.subscriberId, subscriber.id), sql`lower(${subscriptions.recipientName}) = ${input.recipientName.trim().toLowerCase()}`, sql`lower(${subscriptions.character}) = ${input.character.toLowerCase()}`)).limit(2);
-      if (subscriptionMatches.length > 1) throw new ImportError(409, "This customer has duplicate matching subscriptions. Please resolve them first.");
-      const count = plannedLetterCountForOrder(input.plan, input.character);
       const address = [input.addressLine1, input.addressLine2, input.city, input.addressState, input.postalCode].filter(Boolean).join(" ");
       const recipientId = buildRecipientId({ subscriberId: subscriber.id, recipientName: input.recipientName, address });
-      let subscription = subscriptionMatches[0];
-      let firstLetter = 1;
       if (subscription) {
-        const existingMailings = await tx.select({ letterNumber: mailings.letterNumber }).from(mailings).where(eq(mailings.subscriptionId, subscription.id));
-        firstLetter = Math.max(0, ...existingMailings.map((row) => row.letterNumber || 0)) + 1;
         [subscription] = await tx.update(subscriptions).set({ status: "Active", termType: input.plan, totalLettersExpected: Math.max(subscription.totalLettersExpected, firstLetter - 1) + count, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null }).where(eq(subscriptions.id, subscription.id)).returning();
       } else {
         const subscriptionId = buildSubscriptionId({ recipientId, character: input.character, plan: isBirthdayPostcard || isNorthPole ? `${input.plan}-${remote.id}` : input.plan });
@@ -66,7 +84,6 @@ export async function POST(request: Request) {
       }
       const orderId = `SQ-${remote.id}`;
       await tx.insert(orders).values({ id: orderId, subscriptionId: subscription.id, externalOrderNumber: remote.orderNumber, orderedAt: remote.createdOn ? new Date(remote.createdOn) : null, billingAddressLine1: remote.billingAddressLine1 || null, billingAddressLine2: remote.billingAddressLine2 || null, billingCity: remote.billingCity || null, billingState: remote.billingState || null, billingZip: remote.billingPostalCode || null, billingCountry: remote.billingCountry || null, childFirstName: isNorthPole ? String(input.childFirstName || "").trim() : null, preferredWoodlandCharacter: isNorthPole ? String(input.preferredWoodlandCharacter || "").trim() || null : null, northPolePersonalization: isNorthPole ? String(input.northPolePersonalization || "").trim() || null : null });
-      const dates = isBirthdayPostcard ? [birthdayPostcardMailDate(birthdayDate)] : batchDatesForOrder(remote.createdOn.slice(0, 10), count);
       const giftMessage = String(input.giftMessage || giftMessageForOrder(remote) || "").trim();
       for (let index = 0; index < count; index += 1) {
         const letterNumber = firstLetter + index;

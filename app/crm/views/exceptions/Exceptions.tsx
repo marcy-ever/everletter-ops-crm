@@ -31,6 +31,7 @@
 // (see Automation.tsx's own header for the same note).
 
 import { formatDate } from "@/lib/domain/format";
+import { batchDatesForOrder } from "@/lib/domain/batch-dates";
 import { exceptionReviewKey } from "@/lib/domain/keys";
 import type { DatasetException } from "@/lib/domain/dataset";
 import type { BatchPhotoReviewState } from "@/lib/client/batch-mailing-photos";
@@ -44,7 +45,7 @@ export interface ExceptionsProps {
   onConfirmPhotoReview?: (reviewId: number, mailingId: string) => Promise<void>;
   onDeletePhotoReview?: (reviewId: number) => Promise<void>;
   squarespaceReviews?: SquarespaceOrderReviewState | null;
-  onImportSquarespaceReview?: (reviewId: number, input: SquarespaceImportInput) => Promise<void>;
+  onImportSquarespaceReview?: (reviewId: number, input: SquarespaceImportInput, options: { preview?: boolean; expected?: string; firstShipDate?: string }) => Promise<import("@/lib/client/squarespace-preview").SquarespaceImportPreview | void>;
   onIgnoreSquarespaceReview?: (reviewId: number) => Promise<void>;
   today?: string;
 }
@@ -76,40 +77,79 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
   if (state?.failed) return <p className="empty-state">Could not load Squarespace reviews.</p>;
   if (!state?.reviews.length) return null;
   return <section className="photo-review-section" aria-label="Squarespace orders needing review">
-    <div className="panel-head"><div><h3>Squarespace Orders</h3><p>Staged safely. No customer or mailing has been created.</p></div><span className="panel-count">{state.reviews.length} open</span></div>
-    <div className="squarespace-order-list">{state.reviews.map(({ id, order }) => {
+    <div className="panel-head"><h3>Squarespace Orders</h3><span className="panel-count">{state.reviews.length} open</span></div>
+    <div className="order-review-queue">{state.reviews.map(({ id, order }) => {
       const giftMessage = giftMessageForOrder(order);
-      return <form className={`squarespace-order-card ${order.warnings.length ? "has-warning" : ""}`} key={id} onSubmit={async (event) => {
+      const orderDate = order.createdOn.slice(0, 10);
+      const standardStart = !order.subscriberId && order.character !== "Birthday Postcard" && /^\d{4}-\d{2}-\d{2}$/.test(orderDate) && Number.isFinite(Date.parse(orderDate))
+        ? batchDatesForOrder(orderDate, 1)[0] : "";
+      return <details className="order-review-item" name="squarespace-review" key={id}>
+      <summary className="order-review-summary">
+        <span><strong>{order.recipientName || order.customerName}</strong><small>#{order.orderNumber}</small></span>
+        <span>{order.character} · {order.plan}</span>
+        <span data-first-mailing>{standardStart ? `Proposed ${formatDate(standardStart)}` : "Preview for date"}</span>
+        <span className={order.warnings.length ? "order-review-warning" : ""}>{order.warnings[0] || "Ready to review"}{order.warnings.length > 1 ? ` +${order.warnings.length - 1}` : ""}</span>
+      </summary>
+      <form className="squarespace-order-card order-review-form" onSubmit={async (event) => {
       event.preventDefault();
       const form = event.currentTarget;
       const values = Object.fromEntries(new FormData(form)) as Record<string, string>;
       const error = form.querySelector("[data-squarespace-import-error]");
       const submit = form.querySelector('button[type="submit"]') as HTMLButtonElement | null;
-      if (!window.confirm(`Import order #${order.orderNumber} and create its mailings?`)) return;
-      if (submit) { submit.disabled = true; submit.textContent = "Importing…"; }
-      if (error) error.textContent = "Creating the customer and one mailing…";
-      try { await onImport(id, values as unknown as SquarespaceImportInput); }
-      catch (caught) { if (error) error.textContent = caught instanceof Error ? caught.message : "Could not import this order."; }
-      finally { if (submit) { submit.disabled = false; submit.textContent = "Review & Import"; } }
+      const output = form.querySelector("[data-import-preview]");
+      const expected = form.dataset.importConfirmation;
+      const fingerprint = JSON.stringify(values);
+      const apply = !!expected && form.dataset.previewInputs === fingerprint;
+      if (submit) submit.disabled = true;
+      if (error) error.textContent = "";
+      try {
+        const result = await onImport(id, values as unknown as SquarespaceImportInput, { preview: !apply, expected: apply ? expected : undefined, firstShipDate: values.firstShipDate || undefined });
+        if (!apply && result && JSON.stringify(Object.fromEntries(new FormData(form))) === fingerprint) {
+          form.dataset.importConfirmation = result.confirmation;
+          form.dataset.previewInputs = fingerprint;
+          if (output) output.textContent = `${result.dates.length} mailings · ${result.subscriptionId ? "Existing subscription" : "New subscription"}\n${result.dates.map((date, index) => `Letter ${result.firstLetter + index} · ${formatDate(date)}`).join("\n")}`;
+          if (submit) submit.textContent = result.subscriptionId ? "Apply renewal" : "Import order";
+        }
+      } catch (caught) {
+        delete form.dataset.importConfirmation;
+        if (submit) submit.textContent = "Preview mailings";
+        if (output) output.textContent = "";
+        if (error) error.textContent = caught instanceof Error ? caught.message : "Could not import this order.";
+      } finally { if (submit) submit.disabled = false; }
+    }} onChange={(event) => {
+      const form = event.currentTarget;
+      delete form.dataset.importConfirmation;
+      const output = form.querySelector("[data-import-preview]");
+      const submit = form.querySelector('button[type="submit"]');
+      if (output) output.textContent = "";
+      if (submit) submit.textContent = "Preview mailings";
     }}>
-      <div className="squarespace-order-head"><strong>Order #{order.orderNumber}</strong><span className="pill status-to-prepare">Review before import</span></div>
-      <label>Customer name{order.subscriberId && <button type="button" className="link-button recipient-profile-link" onClick={() => onCustomerClick(order.subscriberId!)}>Open existing customer profile</button>}<input name="customerName" defaultValue={order.customerName === "Missing name" ? "" : order.customerName} required /></label>
+      {!!order.warnings.length && <div className="squarespace-warnings">{order.warnings.join(" · ")}</div>}
+      <fieldset className="order-review-fields"><legend>Customer</legend>
+      <label>Customer name<input name="customerName" defaultValue={order.customerName === "Missing name" ? "" : order.customerName} required /></label>
       <label>Email<input name="email" type="email" defaultValue={order.customerEmail} required /></label>
+      {order.subscriberId && <div className="order-review-wide"><button type="button" className="link-button recipient-profile-link" onClick={() => onCustomerClick(order.subscriberId!)}>Open existing customer profile</button></div>}
+      </fieldset>
+      <fieldset className="order-review-fields"><legend>Mailing address</legend>
       <label>Recipient<input name="recipientName" defaultValue={order.recipientName} required /></label>
       <label>Address<input name="addressLine1" defaultValue={order.addressLine1 || order.shippingAddress} required /></label>
       <label>Address line 2<input name="addressLine2" defaultValue={order.addressLine2 || ""} /></label>
       <label>City<input name="city" defaultValue={order.city || ""} /></label>
       <label>State<input name="addressState" defaultValue={order.addressState || ""} /></label>
       <label>ZIP<input name="postalCode" defaultValue={order.postalCode || ""} /></label>
+      </fieldset>
+      <fieldset className="order-review-fields"><legend>Subscription</legend>
       <label>Character<select name="character" defaultValue={order.character}>{["Marley", "Old Marley", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"].map((value) => <option key={value}>{value}</option>)}</select></label>
       <label>Plan<select name="plan" defaultValue={order.plan}>{["Month-to-month", "6-month", "12-month", "One-time"].map((value) => <option key={value}>{value}</option>)}</select></label>
+      {order.character !== "Birthday Postcard" && <label>First mailing date<input name="firstShipDate" type="date" min={orderDate} /><small>Optional. Later letters follow the regular batch schedule.</small></label>}
       {order.character === "Birthday Postcard" && <label>Child&apos;s birthday<input name="birthdayDate" type="date" defaultValue={order.birthdayDate || ""} required /><small>Mail date is automatically set to 10 days before.</small></label>}
+      </fieldset>
       {order.character === "North Pole" && <fieldset className="north-pole-review-fields"><legend>North Pole personalization</legend><label>Child&apos;s first name for letter salutation<input name="childFirstName" defaultValue={order.childFirstName || ""} required /></label><label>Preferred woodland character<input name="preferredWoodlandCharacter" defaultValue={order.preferredWoodlandCharacter || ""} /><small>This selects the woodland-character version; it does not change the production series from North Pole.</small></label><label>Tell us something wonderful…<textarea name="northPolePersonalization" defaultValue={order.northPolePersonalization || ""} /><small>Printer personalization for the North Pole letter—not a handwritten gift message.</small></label></fieldset>}
       <label>Gift message for Letter 1<textarea name="giftMessage" defaultValue={giftMessage} placeholder="None" /></label>
       {!!giftMessage && <div className="squarespace-warnings">Handwrite this in Letter 1 before mailing.</div>}
-      {!!order.warnings.length && <div className="squarespace-warnings">Needs review: {order.warnings.join(" · ")}</div>}
-      <div className="profile-actions"><button type="submit" className="profile-button">Review &amp; Import</button><button type="button" className="btn secondary" onClick={async (event) => { if (!window.confirm(`Ignore Squarespace order #${order.orderNumber}?`)) return; const form = event.currentTarget.closest("form"); const error = form?.querySelector("[data-squarespace-import-error]"); try { await onIgnore(id); } catch (caught) { if (error) error.textContent = caught instanceof Error ? caught.message : "Could not ignore this order."; } }}>Ignore Order</button></div><small role="alert" data-squarespace-import-error />
-    </form>})}</div>
+      <div data-import-preview role="status" style={{ whiteSpace: "pre-line" }} />
+      <div className="profile-actions"><button type="submit" className="profile-button">Preview mailings</button><button type="button" className="btn secondary" onClick={async (event) => { if (!window.confirm(`Ignore Squarespace order #${order.orderNumber}?`)) return; const form = event.currentTarget.closest("form"); const error = form?.querySelector("[data-squarespace-import-error]"); try { await onIgnore(id); } catch (caught) { if (error) error.textContent = caught instanceof Error ? caught.message : "Could not ignore this order."; } }}>Ignore Order</button></div><small role="alert" data-squarespace-import-error />
+    </form></details>})}</div>
   </section>;
 }
 

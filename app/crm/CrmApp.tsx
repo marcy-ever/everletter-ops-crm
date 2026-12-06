@@ -300,9 +300,10 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
         today={todayIso(new Date())}
         photoReviews={state.batchPhotoReviews}
         squarespaceReviews={state.squarespaceOrderReviews}
-        onImportSquarespaceReview={async (reviewId, input) => {
-          await importSquarespaceReview(reviewId, input);
-          window.location.reload();
+        onImportSquarespaceReview={async (reviewId, input, options) => {
+          const result = await importSquarespaceReview(reviewId, input, options);
+          if (!options.preview) window.location.reload();
+          return result;
         }}
         onIgnoreSquarespaceReview={async (reviewId) => {
           await ignoreSquarespaceReview(reviewId);

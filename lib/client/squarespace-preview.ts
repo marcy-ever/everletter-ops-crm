@@ -27,16 +27,19 @@ export async function syncNewSquarespaceOrders(): Promise<number> {
   return Number(body.staged || 0);
 }
 
-export async function importSquarespaceReview(reviewId: number, input: SquarespaceImportInput): Promise<void> {
+export type SquarespaceImportPreview = { subscriptionId: string | null; recipientName: string; character: string; firstLetter: number; dates: string[]; confirmation: string };
+
+export async function importSquarespaceReview(reviewId: number, input: SquarespaceImportInput, options?: { preview?: boolean; expected?: string; firstShipDate?: string }): Promise<SquarespaceImportPreview> {
   let response: Response;
   try {
-    response = await fetch("/api/squarespace-reviews/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewId, input }), signal: AbortSignal.timeout(30_000) });
+    response = await fetch("/api/squarespace-reviews/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewId, input, ...options }), signal: AbortSignal.timeout(30_000) });
   } catch (error) {
     if (error instanceof DOMException && error.name === "TimeoutError") throw new Error("The import took too long and was stopped safely. No duplicate was created; please try again.");
     throw error;
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) throw new Error(body.error || "Could not import this order.");
+  return body;
 }
 
 export async function ignoreSquarespaceReview(reviewId: number): Promise<void> {
