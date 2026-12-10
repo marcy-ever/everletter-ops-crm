@@ -42,6 +42,7 @@ export interface SubscriberProfileProps {
   onPrintEnvelope: (mailing: ProfileMailingRow) => void;
   onMarkPrinted: (mailing: ProfileMailingRow) => void;
   onMarkAshley: (mailing: ProfileMailingRow) => void;
+  onResetEnvelope?: (mailing: ProfileMailingRow) => void;
   onNeedsDoneChange: (mailing: ProfileMailingRow, value: string) => void;
   onEmailChange: (email: string) => void;
   onLetterNumberChange: (mailing: ProfileMailingRow, value: string) => void;
@@ -119,7 +120,7 @@ function CustomerActivity({ activity, onRefresh }: { activity: CustomerActivityS
   );
 }
 
-export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEnvelope, onMarkPrinted, onMarkAshley, onNeedsDoneChange, onEmailChange, onLetterNumberChange, onShipDateChange, onMailingStatusChange, onCustomerStatusChange, selectedSubscriptionId, onSubscriptionChange, onCharacterChange, activity, onRefreshActivity }: SubscriberProfileProps) {
+export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEnvelope, onMarkPrinted, onMarkAshley, onResetEnvelope, onNeedsDoneChange, onEmailChange, onLetterNumberChange, onShipDateChange, onMailingStatusChange, onCustomerStatusChange, selectedSubscriptionId, onSubscriptionChange, onCharacterChange, activity, onRefreshActivity }: SubscriberProfileProps) {
   const { subscriber, allRows, openRows } = data;
   const recipient = [...new Set(allRows.map((row) => row.recipientName).filter(Boolean))].join(", ") || subscriber.displayName;
   const isActive = subscriber.status === "Active";
@@ -378,6 +379,9 @@ export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEn
                     <button type="button" className="link-button" data-profile-mark-ashley={mailingKey(mailing)} onClick={() => onMarkAshley(mailing)}>
                       Mark At Ashley
                     </button>
+                    {onResetEnvelope && mailing.envelopeStatus === "In Ashley Box" && mailing.status !== "Mailed" && (
+                      <button type="button" className="link-button" onClick={() => onResetEnvelope(mailing)}>Mark Need Print</button>
+                    )}
                     <span>
                       {number(mailing.envelopeQuantity)} envelope{mailing.envelopeQuantity === 1 ? "" : "s"}
                     </span>
@@ -463,6 +467,9 @@ export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEn
                 <button type="button" className="link-button" data-profile-mark-ashley={mailingKey(mailing)} onClick={() => onMarkAshley(mailing)}>
                   At Ashley
                 </button>
+                {onResetEnvelope && mailing.envelopeStatus === "In Ashley Box" && mailing.status !== "Mailed" && (
+                  <button type="button" className="link-button" onClick={() => onResetEnvelope(mailing)}>Mark Need Print</button>
+                )}
               </div>
             </article>
           ))

@@ -459,6 +459,10 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
           updateEnvelopeStatus(mailing, printedEnvelopeStatusForMailing(mailing));
           notifyViewChanged();
         }}
+        onResetEnvelope={(mailing) => {
+          updateEnvelopeStatus(mailing, "Need Print");
+          notifyViewChanged();
+        }}
         onMarkAshley={(mailing) => {
           updateEnvelopeStatus(mailing, "In Ashley Box");
           updateMailingStatus(mailing, "Assembling");
