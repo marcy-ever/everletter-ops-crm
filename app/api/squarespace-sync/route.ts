@@ -1,4 +1,4 @@
-import { count, eq } from "drizzle-orm";
+import { and, count, eq, inArray, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb } from "@/db";
 import { auditEvents, integrationSyncState, orders, squarespaceOrderReviews } from "@/db/schema";
@@ -42,11 +42,27 @@ export async function POST() {
         return { initialized: true, staged: 0 };
       }
       const baseline = states[0].baselineOrderCreatedAt.valueOf();
-      const eligible = remoteOrders.filter((order) => new Date(order.createdOn).valueOf() > baseline && !order.existing && !order.reviewStatus && order.paymentState === "PAID" && order.fulfillmentStatus !== "CANCELED" && !order.testMode);
+      const parentIds = [...new Set(remoteOrders.filter((order) => order.id.includes("::item::")).map((order) => order.id.split("::item::")[0]))];
+      const parentReviews = parentIds.length ? await tx.select().from(squarespaceOrderReviews)
+        .where(inArray(squarespaceOrderReviews.squarespaceOrderId, parentIds)) : [];
+      const parents = new Map(parentReviews.map((review) => [review.squarespaceOrderId, review.status]));
+      const eligible = remoteOrders.filter((order) => {
+        const parent = parents.get(order.id.split("::item::")[0]);
+        return (!parent || parent === "Pending")
+          && (parent === "Pending" || new Date(order.createdOn).valueOf() > baseline)
+          && !order.existing && !order.reviewStatus && order.paymentState === "PAID"
+          && order.fulfillmentStatus !== "CANCELED" && !order.testMode;
+      });
       let staged = 0;
       for (const order of eligible) {
         const inserted = await tx.insert(squarespaceOrderReviews).values({ squarespaceOrderId: order.id, orderNumber: order.orderNumber, snapshot: order, stagedBy: actorEmail })
           .onConflictDoNothing({ target: squarespaceOrderReviews.squarespaceOrderId }).returning({ id: squarespaceOrderReviews.id });
+        if (order.id.includes("::item::")) {
+          const parentId = order.id.split("::item::")[0];
+          await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`squarespace:${order.orderNumber}`}))`);
+          await tx.update(squarespaceOrderReviews).set({ status: "Ignored", reviewedAt: new Date() })
+            .where(and(eq(squarespaceOrderReviews.squarespaceOrderId, parentId), eq(squarespaceOrderReviews.status, "Pending")));
+        }
         if (inserted.length) {
           staged += 1;
           await tx.insert(auditEvents).values({ actorEmail, kind: "squarespaceAutoReview", itemKey: order.id, previousValue: null, newValue: `Order ${order.orderNumber} automatically sent to Needs Review` });

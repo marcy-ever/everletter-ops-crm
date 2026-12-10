@@ -7,7 +7,7 @@ import { normalizePlan } from "@/lib/domain/plans";
 
 interface Address { firstName?: string; lastName?: string; address1?: string; address2?: string; city?: string; state?: string; postalCode?: string; countryCode?: string }
 interface LabelValue { label?: string; optionName?: string; value?: unknown }
-interface LineItem { productName?: string; quantity?: number; variantOptions?: LabelValue[]; customizations?: LabelValue[] }
+interface LineItem { id?: string; productName?: string; quantity?: number; variantOptions?: LabelValue[]; customizations?: LabelValue[] }
 interface RemoteOrder { id?: string; orderNumber?: string; createdOn?: string; customerEmail?: string; paymentState?: string; fulfillmentStatus?: string; testmode?: boolean; shippingAddress?: Address; billingAddress?: Address; formSubmission?: LabelValue[]; lineItems?: LineItem[] }
 
 function displayValue(value: unknown): string {
@@ -30,22 +30,29 @@ export async function GET() {
     const body = await response.json() as { result?: RemoteOrder[]; pagination?: { hasNextPage?: boolean } };
     const remote = Array.isArray(body.result) ? body.result : [];
     const numbers = remote.map((order) => String(order.orderNumber || "")).filter(Boolean);
-    const existingRows = numbers.length ? await getDb().select({ number: storedOrders.externalOrderNumber, subscriberId: subscriptions.subscriberId }).from(storedOrders).innerJoin(subscriptions, eq(storedOrders.subscriptionId, subscriptions.id)).where(inArray(storedOrders.externalOrderNumber, numbers)) : [];
+    const existingRows = numbers.length ? await getDb().select({ id: storedOrders.id, number: storedOrders.externalOrderNumber, subscriberId: subscriptions.subscriberId }).from(storedOrders).innerJoin(subscriptions, eq(storedOrders.subscriptionId, subscriptions.id)).where(inArray(storedOrders.externalOrderNumber, numbers)) : [];
     const existing = new Map(existingRows.map((row) => [row.number, row.subscriberId]));
-    const remoteIds = remote.map((order) => String(order.id || "")).filter(Boolean);
+    const items = remote.flatMap((order) => {
+      const parentId = String(order.id || order.orderNumber || "");
+      const lines = order.lineItems ?? [];
+      return lines.length > 1
+        ? lines.map((item, index) => ({ order: { ...order, lineItems: [item] }, parentId, itemId: item.id || String(index + 1) }))
+        : [{ order, parentId, itemId: "" }];
+    });
+    const remoteIds = items.map(({ parentId, itemId }) => itemId ? `${parentId}::item::${itemId}` : parentId);
     const reviewRows = remoteIds.length ? await getDb().select({ id: squarespaceOrderReviews.squarespaceOrderId, status: squarespaceOrderReviews.status }).from(squarespaceOrderReviews).where(inArray(squarespaceOrderReviews.squarespaceOrderId, remoteIds)) : [];
     const reviewStatus = new Map(reviewRows.map((row) => [row.id, row.status as "Pending" | "Imported" | "Ignored"]));
-    const orders: SquarespacePreviewOrder[] = remote.map((order) => {
+    const orders: SquarespacePreviewOrder[] = items.map(({ order, parentId, itemId }) => {
       const address = order.shippingAddress;
       const billingAddress = order.billingAddress;
       const customerName = [billingAddress?.firstName, billingAddress?.lastName].filter(Boolean).join(" ").trim()
         || [address?.firstName, address?.lastName].filter(Boolean).join(" ").trim();
       const products = (order.lineItems || []).map((item) => `${item.quantity && item.quantity > 1 ? `${item.quantity}× ` : ""}${item.productName || "Unnamed item"}`);
-      const selections = [...(order.formSubmission || []), ...(order.lineItems || []).flatMap((item) => [...(item.variantOptions || []), ...(item.customizations || [])])];
+      const selections = [...(order.lineItems || []).flatMap((item) => [...(item.variantOptions || []), ...(item.customizations || [])]), ...(itemId ? [] : order.formSubmission || [])];
       const details = selections.map((item) => `${item.label || item.optionName || "Detail"}: ${displayValue(item.value)}`).filter((item) => !item.endsWith(": "));
       const selectedCharacter = selections.find((item) => `${item.label || item.optionName || ""}`.toLowerCase().includes("character"));
       const selectedPlan = selections.find((item) => `${item.label || item.optionName || ""}`.toLowerCase().includes("plan"));
-      const selectedRecipient = selections.find((item) => /recipient name|^name$/i.test(`${item.label || item.optionName || ""}`.trim()));
+      const selectedRecipient = selections.find((item) => /recipient name|child.s name|^name$/i.test(`${item.label || item.optionName || ""}`.trim()));
       const selectedGiftMessage = selections.find((item) => /gift message|special instructions?/i.test(`${item.label || item.optionName || ""}`.trim()));
       const selectedBirthday = selections.find((item) => /birthday|birth date|date of birth/i.test(`${item.label || item.optionName || ""}`.trim()));
       const selectedChildFirstName = selections.find((item) => /child(?:'|’)?s first name|child first name/i.test(`${item.label || item.optionName || ""}`.trim()));
@@ -53,7 +60,7 @@ export async function GET() {
       const selectedNorthPolePersonalization = selections.find((item) => /tell us something wonderful/i.test(`${item.label || item.optionName || ""}`.trim()));
       const isBirthdayPostcard = /birthday.*postcard|postcard.*birthday/i.test(products.join(" "));
       const isNorthPoleLetter = /personalized christmas letter from the north pole/i.test(products.join(" "));
-      const character = isBirthdayPostcard ? "Birthday Postcard" : isNorthPoleLetter ? "North Pole" : normalizeCharacter(displayValue(selectedCharacter?.value) || products.join(" "));
+      const character = isBirthdayPostcard ? "Birthday Postcard" : isNorthPoleLetter ? "North Pole" : normalizeCharacter(/the legends series/i.test(products.join(" ")) ? "Legends" : displayValue(selectedCharacter?.value) || products.join(" "));
       const plan = isBirthdayPostcard || isNorthPoleLetter ? "One-time" : normalizePlan(displayValue(selectedPlan?.value) || products.join(" "), character);
       const recipientName = displayValue(selectedRecipient?.value);
       const giftMessage = displayValue(selectedGiftMessage?.value);
@@ -73,16 +80,16 @@ export async function GET() {
       if (isNorthPoleLetter && !childFirstName) warnings.push("Child's first name needs review");
       if (isNorthPoleLetter && !preferredWoodlandCharacter) warnings.push("Preferred woodland character needs review");
       if (isBirthdayPostcard && !birthdayDate) warnings.push("Birthday date needs review");
-      if (birthdayDate && birthdayPostcardMailDate(birthdayDate) < String(order.createdOn || "").slice(0, 10)) warnings.push("Birthday postcard mail date has already passed");
+      if (isBirthdayPostcard && birthdayDate && birthdayPostcardMailDate(birthdayDate) < String(order.createdOn || "").slice(0, 10)) warnings.push("Birthday postcard mail date has already passed");
       if (!["Month-to-month", "6-month", "12-month", "One-time"].includes(plan)) warnings.push("Plan needs review");
       if (!recipientName) warnings.push("Recipient name needs review");
       if (order.paymentState !== "PAID") warnings.push(`Payment is ${order.paymentState || "unknown"}`);
       if (order.fulfillmentStatus === "CANCELED") warnings.push("Order is canceled");
       if (order.testmode) warnings.push("Test order");
-      const id = String(order.id || order.orderNumber || "");
+      const id = itemId ? `${parentId}::item::${itemId}` : parentId;
       const orderNumber = String(order.orderNumber || "Unknown");
       const status = reviewStatus.get(id);
-      return { id, orderNumber, createdOn: String(order.createdOn || ""), customerName: customerName || "Missing name", customerEmail: String(order.customerEmail || ""), shippingAddress: addressText(address), addressLine1: address?.address1 || "", addressLine2: mailingAddressLine2, city: address?.city || "", addressState: address?.state || "", postalCode: address?.postalCode || "", billingAddress: addressText(billingAddress), billingAddressLine1: billingAddress?.address1 || "", billingAddressLine2: billingAddress?.address2 || "", billingCity: billingAddress?.city || "", billingState: billingAddress?.state || "", billingPostalCode: billingAddress?.postalCode || "", billingCountry: billingAddress?.countryCode || "", fulfillmentStatus: order.fulfillmentStatus || "", testMode: Boolean(order.testmode), products, details, paymentState: String(order.paymentState || "Unknown"), recipientName, character, plan, giftMessage, birthdayDate, childFirstName, preferredWoodlandCharacter, northPolePersonalization, existing: existing.has(orderNumber), subscriberId: existing.get(orderNumber), staged: status === "Pending", reviewStatus: status, warnings };
+      return { id, orderNumber, createdOn: String(order.createdOn || ""), customerName: customerName || "Missing name", customerEmail: String(order.customerEmail || ""), shippingAddress: addressText(address), addressLine1: address?.address1 || "", addressLine2: mailingAddressLine2, city: address?.city || "", addressState: address?.state || "", postalCode: address?.postalCode || "", billingAddress: addressText(billingAddress), billingAddressLine1: billingAddress?.address1 || "", billingAddressLine2: billingAddress?.address2 || "", billingCity: billingAddress?.city || "", billingState: billingAddress?.state || "", billingPostalCode: billingAddress?.postalCode || "", billingCountry: billingAddress?.countryCode || "", fulfillmentStatus: order.fulfillmentStatus || "", testMode: Boolean(order.testmode), products, details, paymentState: String(order.paymentState || "Unknown"), recipientName, character, plan, giftMessage, birthdayDate, childFirstName, preferredWoodlandCharacter, northPolePersonalization, existing: itemId ? existingRows.some((row) => row.number === orderNumber && (row.id === `SQ-${id}` || !row.id.startsWith(`SQ-${parentId}::item::`))) : existing.has(orderNumber), subscriberId: existing.get(orderNumber), staged: status === "Pending", reviewStatus: status, warnings };
     });
     return Response.json({ orders, hasMore: Boolean(body.pagination?.hasNextPage) });
   } catch (error) {

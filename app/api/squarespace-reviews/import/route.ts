@@ -31,13 +31,15 @@ export async function POST(request: Request) {
       const review = reviewRows[0];
       if (!review) throw new ImportError(409, "That order was already imported or is no longer pending.");
       const remote = normalizeNorthPolePreviewOrder(review.snapshot);
+      if (remote.products.length > 1) throw new ImportError(409, "This order has multiple items. Refresh Squarespace Orders to review each item separately.");
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`squarespace:${remote.orderNumber}`}))`);
       const claimedReview = await tx.select({ id: squarespaceOrderReviews.id }).from(squarespaceOrderReviews).where(and(eq(squarespaceOrderReviews.id, reviewId!), eq(squarespaceOrderReviews.status, "Pending"))).limit(1);
       if (!claimedReview.length) throw new ImportError(409, "That order was already imported or is no longer pending.");
       if (remote.paymentState !== "PAID" || remote.fulfillmentStatus === "CANCELED" || remote.testMode || remote.warnings.some((warning) => /payment is|canceled|test order/i.test(warning))) throw new ImportError(400, "Canceled, unpaid, and test orders cannot be imported.");
       if (!/^\d{4}-\d{2}-\d{2}/.test(remote.createdOn) || Number.isNaN(new Date(remote.createdOn).valueOf())) throw new ImportError(400, "This order needs a valid order date before it can be imported.");
-      const duplicateOrder = await tx.select({ id: orders.id }).from(orders).where(eq(orders.externalOrderNumber, remote.orderNumber)).limit(1);
-      if (duplicateOrder.length) throw new ImportError(409, "That Squarespace order is already in Everletter.");
+      const parentId = remote.id.split("::item::")[0];
+      const matchingOrders = await tx.select({ id: orders.id }).from(orders).where(eq(orders.externalOrderNumber, remote.orderNumber));
+      if (matchingOrders.some(({ id }) => id === `SQ-${remote.id}` || !remote.id.includes("::item::") || !id.startsWith(`SQ-${parentId}::item::`))) throw new ImportError(409, "That Squarespace order is already in Everletter.");
 
       await tx.execute(sql`select pg_advisory_xact_lock(hashtext(${`squarespace-customer:${email}`}))`);
       const subscriberMatches = await tx.select().from(subscribers).where(sql`lower(${subscribers.email}) = ${email}`).limit(2);

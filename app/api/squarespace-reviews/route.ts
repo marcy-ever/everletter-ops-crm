@@ -25,11 +25,14 @@ export async function GET() {
     .where(inArray(subscriptions.subscriberId, subscriberIds)) : [];
   const historyBySubscriber = Map.groupBy(history, (entry) => entry.subscriberId);
   const orderNumbers = [...new Set(rows.map((row) => (row.order as SquarespacePreviewOrder).orderNumber))];
-  const recordedOrders = orderNumbers.length ? await db.select({ number: orders.externalOrderNumber }).from(orders)
+  const recordedOrders = orderNumbers.length ? await db.select({ id: orders.id, number: orders.externalOrderNumber }).from(orders)
     .where(inArray(orders.externalOrderNumber, orderNumbers)) : [];
-  const recordedNumbers = new Set(recordedOrders.map((order) => order.number));
+  const recordedByNumber = Map.groupBy(recordedOrders, (order) => order.number);
   return Response.json({ reviews: rows.map((row) => {
     const saved = normalizeNorthPolePreviewOrder(row.order as SquarespacePreviewOrder);
+    const parentId = saved.id.split("::item::")[0];
+    const existing = (recordedByNumber.get(saved.orderNumber) ?? []).some(({ id }) =>
+      id === `SQ-${saved.id}` || !saved.id.includes("::item::") || !id.startsWith(`SQ-${parentId}::item::`));
     const isTeacup = normalizeCharacter(saved.character) === "Teacup Series" || normalizeCharacter(saved.products.join(" ")) === "Teacup Series";
     const email = saved.customerEmail.trim().toLowerCase();
     const subscriberId = byEmail.get(email) || undefined;
@@ -38,7 +41,7 @@ export async function GET() {
     const hasMarleyHistory = priorLetters.some((entry) => entry.recipient.trim().toLowerCase() === recipient && entry.character.toLowerCase() === "marley");
     // Piper's December 2 order is the first purchase in the Gazette series.
     const isNewGazette = saved.character === "Marley" && saved.createdOn.slice(0, 10) >= "2026-12-02" &&
-      !!recipient && !!email && byEmail.get(email) !== null && !hasMarleyHistory && !recordedNumbers.has(saved.orderNumber);
+      !!recipient && !!email && byEmail.get(email) !== null && !hasMarleyHistory && !existing;
     const order = isTeacup ? { ...saved, character: "Teacup Series", plan: "One-time", warnings: saved.warnings.filter((warning) => !/^(character|plan) needs review$/i.test(warning)) }
       : isNewGazette ? { ...saved, character: "Gazette" } : saved;
     const monthly = order.plan === "Month-to-month";
@@ -49,7 +52,7 @@ export async function GET() {
     const lastScheduledLetter = Math.max(0, ...matches.map((entry) => entry.letter ?? 0));
     const lastMailedLetter = Math.max(0, ...matches.filter((entry) => entry.status === "Mailed").map((entry) => entry.letter ?? 0));
     const renewalProgress = matchedOnce && lastScheduledLetter ? { lastScheduledLetter, lastMailedLetter: lastMailedLetter || null } : undefined;
-    return { ...row, order: { ...order, existing: recordedNumbers.has(order.orderNumber), subscriberId, renewalProgress, renewalNeedsMatch: monthly && byEmail.has(email) && !renewalProgress } };
+    return { ...row, order: { ...order, existing, subscriberId, renewalProgress, renewalNeedsMatch: monthly && byEmail.has(email) && !renewalProgress } };
   }) });
 }
 
