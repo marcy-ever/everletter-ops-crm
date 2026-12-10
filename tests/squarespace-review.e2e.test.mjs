@@ -46,7 +46,7 @@ test("a confirmed Squarespace review creates the customer, subscription, order, 
   assert.equal(importedOrders[0].billingAddressLine1, "99 Buyer Lane");
   assert.equal((await db.select().from(mailings)).length, 12);
   const importedMailings = await db.select().from(mailings);
-  assert.match(importedMailings.find((mailing) => mailing.letterNumber === 1).notes, /GIFT MESSAGE.*Love from Grandma/);
+  assert.doesNotMatch(importedMailings.find((mailing) => mailing.letterNumber === 1).notes, /GIFT MESSAGE|Love from Grandma/);
   assert.doesNotMatch(importedMailings.find((mailing) => mailing.letterNumber === 2).notes, /GIFT MESSAGE/);
   assert.equal((await db.select().from(squarespaceOrderReviews))[0].status, "Imported");
   assert.equal((await db.select().from(auditEvents).where(eq(auditEvents.kind, "squarespaceImport"))).length, 1);

@@ -247,7 +247,8 @@ export function computeFulfillmentData(
 ): FulfillmentData {
   const mailings = effectiveMailings(seed, statusOverrides);
   const batchDate = selectedBatchDate(batchFilter, mailings, today);
-  const candidates = packetRows(mailings, batchDate, "all", query);
+  const candidates = packetRows(mailings, batchDate, "all", query)
+    .filter((mailing) => mailing.character !== "Birthday Postcard");
   const recipients = new Map(seed.recipients.map((recipient) => [recipient.recipientId, recipient]));
   const orders = new Map(seed.orders.map((order) => [order.orderId, order]));
 

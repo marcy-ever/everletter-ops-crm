@@ -5,7 +5,7 @@ import { auditEvents, ingestionEvents, mailings, orders, squarespaceOrderReviews
 import { batchDatesForOrder, upcomingBatchDates } from "@/lib/domain/batch-dates";
 import { buildMailingId, buildRecipientId, buildSubscriberId, buildSubscriptionId } from "@/lib/domain/ids";
 import { plannedLetterCountForOrder } from "@/lib/domain/plans";
-import { birthdayPostcardMailDate, giftMessageForOrder, normalizeBirthdayDate, normalizeNorthPolePreviewOrder, type SquarespaceImportInput } from "@/lib/domain/squarespace-preview";
+import { birthdayPostcardMailDate, normalizeBirthdayDate, normalizeNorthPolePreviewOrder, type SquarespaceImportInput } from "@/lib/domain/squarespace-preview";
 
 const CHARACTERS = new Set(["Marley", "Old Marley", "Gazette", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"]);
 const PLANS = new Set(["Month-to-month", "6-month", "12-month", "One-time"]);
@@ -84,14 +84,12 @@ export async function POST(request: Request) {
       }
       const orderId = `SQ-${remote.id}`;
       await tx.insert(orders).values({ id: orderId, subscriptionId: subscription.id, externalOrderNumber: remote.orderNumber, orderedAt: remote.createdOn ? new Date(remote.createdOn) : null, billingAddressLine1: remote.billingAddressLine1 || null, billingAddressLine2: remote.billingAddressLine2 || null, billingCity: remote.billingCity || null, billingState: remote.billingState || null, billingZip: remote.billingPostalCode || null, billingCountry: remote.billingCountry || null, childFirstName: isNorthPole ? String(input.childFirstName || "").trim() : null, preferredWoodlandCharacter: isNorthPole ? String(input.preferredWoodlandCharacter || "").trim() || null : null, northPolePersonalization: isNorthPole ? String(input.northPolePersonalization || "").trim() || null : null });
-      const giftMessage = String(input.giftMessage || giftMessageForOrder(remote) || "").trim();
       for (let index = 0; index < count; index += 1) {
         const letterNumber = firstLetter + index;
         const sourceRow = String(1_000_000_000 + review.id * 100 + index);
-        const giftNote = giftMessage && letterNumber === 1 ? `; GIFT MESSAGE — include with first mailing: ${giftMessage}` : "";
-        const birthdayNote = isBirthdayPostcard ? `; BIRTHDAY: ${birthdayDate}; MAIL 10 DAYS BEFORE` : "";
+        const birthdayNote = isBirthdayPostcard ? `; BIRTHDAY: ${birthdayDate}; MAIL 7 DAYS BEFORE` : "";
         const northPoleNote = isNorthPole ? `; NORTH POLE CHILD FIRST NAME: ${String(input.childFirstName || "").trim()}; PREFERRED WOODLAND CHARACTER: ${String(input.preferredWoodlandCharacter || "").trim() || "None selected"}; NORTH POLE PERSONALIZATION: ${String(input.northPolePersonalization || "").trim() || "None provided"}` : "";
-        await tx.insert(mailings).values({ id: `${orderId}::${input.character}::${letterNumber}`, subscriptionId: subscription.id, appMailingId: buildMailingId({ orderId, recipientId, character: input.character, letterNumber, sourceRow }), lastSourceRow: sourceRow, letterNumber, scheduledDate: dates[index], status: "To Prepare", active: true, notes: `Imported from Squarespace order #${remote.orderNumber}${birthdayNote}${northPoleNote}${giftNote}`, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null });
+        await tx.insert(mailings).values({ id: `${orderId}::${input.character}::${letterNumber}`, subscriptionId: subscription.id, appMailingId: buildMailingId({ orderId, recipientId, character: input.character, letterNumber, sourceRow }), lastSourceRow: sourceRow, letterNumber, scheduledDate: dates[index], status: "To Prepare", active: true, notes: `Imported from Squarespace order #${remote.orderNumber}${birthdayNote}${northPoleNote}`, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null });
       }
       await tx.update(squarespaceOrderReviews).set({ status: "Imported", reviewedAt: new Date() }).where(eq(squarespaceOrderReviews.id, review.id));
       await tx.insert(ingestionEvents).values({ source: "squarespace_sync", rawPayload: { order: remote, corrections: input }, status: "success", summary: `Imported Squarespace order ${remote.orderNumber}: ${count} mailing(s)` });

@@ -93,8 +93,9 @@ test("Gazette uses its own A9 stock", () => {
   assert.equal(envelopeStockForCharacter("North Pole"), "North Pole A9 envelope");
 });
 
-test("birthday postcards are scheduled exactly ten calendar days before the birthday", () => {
+test("birthday postcards are scheduled exactly seven calendar days before the birthday", () => {
   assert.equal(normalizeBirthdayDate("10/31/2027"), "2027-10-31");
-  assert.equal(birthdayPostcardMailDate("2027-10-31"), "2027-10-21");
-  assert.equal(birthdayPostcardMailDate("2027-01-05"), "2026-12-26");
+  assert.equal(birthdayPostcardMailDate("2026-12-29"), "2026-12-22");
+  assert.equal(birthdayPostcardMailDate("2027-08-04"), "2027-07-28");
+  assert.equal(birthdayPostcardMailDate("2027-01-05"), "2026-12-29");
 });

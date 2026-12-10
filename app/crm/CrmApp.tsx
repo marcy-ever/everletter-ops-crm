@@ -3,6 +3,7 @@
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { isOpenStatus, todayIso } from "@/lib/domain/mailing-rules";
+import { formatDate } from "@/lib/domain/format";
 import { effectiveMailings, type EffectiveMailing } from "@/lib/client/selectors";
 import { saveReviewedExceptions } from "@/lib/client/local-overrides";
 import { saveStatusOverrides } from "@/lib/client/local-overrides";
@@ -531,8 +532,22 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
   //
   queue: () => {
     if (!state.seed) return null;
-    const data = computeQueueRows(state.seed, state.statusOverrides, state.reviewed, state.batchFilter, state.statusFilter, state.query, todayIso(new Date()));
+    const today = todayIso(new Date());
+    const data = computeQueueRows(state.seed, state.statusOverrides, state.reviewed, state.batchFilter, state.statusFilter, state.query, today);
+    const postcards = effectiveMailings(state.seed, state.statusOverrides)
+      .filter((mailing) => mailing.character === "Birthday Postcard" && mailing.activeState === "Active" && isOpenStatus(mailing.status))
+      .sort((a, b) => a.shipDate.localeCompare(b.shipDate));
     return (
+      <>
+      {postcards.length > 0 && <section className="data-panel" aria-label="Birthday postcard reminders">
+        <div className="panel-head"><div><h3>Birthday postcard reminders</h3><p>Mail in-house · Marcy or Ashley</p></div></div>
+        <ul>
+          {postcards.map((mailing) => <li key={mailingKey(mailing)}>
+            {mailing.recipientName} · {formatDate(mailing.shipDate)}
+            {mailing.shipDate && mailing.shipDate < today ? " · Overdue" : mailing.shipDate === today ? " · Due today" : ""}
+          </li>)}
+        </ul>
+      </section>}
       <Queue
         data={data}
         onStatusChange={(mailing, status) => {
@@ -548,6 +563,7 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
           render(state, notifyViewChanged);
         }}
       />
+      </>
     );
   },
   // The densest write surface migrated so far: seven independently-

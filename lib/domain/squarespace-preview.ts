@@ -43,7 +43,7 @@ export function birthdayPostcardMailDate(birthdayDate: unknown): string {
   const normalized = normalizeBirthdayDate(birthdayDate);
   if (!normalized) return "";
   const date = new Date(`${normalized}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() - 10);
+  date.setUTCDate(date.getUTCDate() - 7);
   return date.toISOString().slice(0, 10);
 }
 

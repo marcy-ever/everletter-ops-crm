@@ -53,6 +53,12 @@ function normalizeSubscribersHtml(html) {
   return normalizeHtml(html.replace(/<details class="profile-character-change">.*?<\/details>/g, ""));
 }
 
+function expectedSubscriberProfile(snapshot) {
+  // The archived fixtures include the retired Proof of Mailing panel.
+  const html = fs.readFileSync(path.join(ROOT, "tests/snapshots", snapshot), "utf8");
+  return normalizeSubscribersHtml(html.replace(/<section class="mailing-proof-gallery"[^>]*>.*?<\/section>/s, ""));
+}
+
 function renderSubscribersHtml(seed, selectedSubscriberId) {
   const rows = computeSubscriberRows(seed, "");
   const selected = selectSubscriber(rows, selectedSubscriberId);
@@ -76,10 +82,10 @@ function renderSubscribersHtml(seed, selectedSubscriberId) {
 test("Subscribers.tsx (default: no prior selection, falls back to the first row) renders markup equivalent to the frozen legacy snapshot - desktop table AND mobile cards", () => {
   const seed = loadSeed();
   const actual = renderSubscribersHtml(seed, "");
-  const expected = fs.readFileSync(path.join(ROOT, "tests/snapshots/subscribers.html"), "utf8");
+  assert.doesNotMatch(actual, /aria-label="Proof of Mailing"/);
   assert.equal(
     normalizeSubscribersHtml(actual),
-    normalizeSubscribersHtml(expected),
+    expectedSubscriberProfile("subscribers.html"),
     "Subscribers.tsx's rendered output no longer matches tests/snapshots/subscribers.html under the normalized comparison - a real markup/attribute/text difference, not just whitespace (see tests/html-normalize.mjs).",
   );
 });
@@ -89,10 +95,10 @@ test("Subscribers.tsx (Ava explicitly selected) renders markup equivalent to the
   const ava = seed.subscribers.find((subscriber) => subscriber.email === "ava.example@example.test");
   assert.ok(ava, "fixture invariant: Ava's subscriber should exist in the built seed");
   const actual = renderSubscribersHtml(seed, ava.subscriberId);
-  const expected = fs.readFileSync(path.join(ROOT, "tests/snapshots/subscribers-selected.html"), "utf8");
+  assert.doesNotMatch(actual, /aria-label="Proof of Mailing"/);
   assert.equal(
     normalizeSubscribersHtml(actual),
-    normalizeSubscribersHtml(expected),
+    expectedSubscriberProfile("subscribers-selected.html"),
     "Subscribers.tsx's Ava-selected rendered output no longer matches tests/snapshots/subscribers-selected.html under the normalized comparison.",
   );
 });
