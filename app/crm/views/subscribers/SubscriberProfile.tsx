@@ -216,6 +216,39 @@ export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEn
         const selectedRows = allRows.filter((mailing) => mailing.subscriptionId === selectedChoice.subscriptionId);
         return (
           <>
+          <details className="profile-character-change" key={selectedChoice.subscriptionId}>
+            <summary>Edit mailing address</summary>
+            <form onSubmit={async (event) => {
+              event.preventDefault();
+              const form = event.currentTarget;
+              const message = form.querySelector("output")!;
+              const button = form.querySelector("button")!;
+              const payload = new FormData(form);
+              button.disabled = true;
+              message.textContent = "Saving…";
+              try {
+                const response = await fetch("/api/mailing-address", { method: "POST", body: payload });
+                if (!response.ok) {
+                  const result = await response.json();
+                  throw new Error(result.error || "Could not save the mailing address.");
+                }
+                window.location.reload();
+              } catch (error) {
+                message.textContent = error instanceof Error ? error.message : "Could not save the mailing address.";
+                button.disabled = false;
+              }
+            }}>
+              <input type="hidden" name="subscriptionId" value={selectedChoice.subscriptionId} />
+              <label>Street address<input name="addressLine1" required maxLength={200} /></label>
+              <label>Address line 2 or country<input name="addressLine2" maxLength={200} /></label>
+              <label>City<input name="city" required maxLength={200} /></label>
+              <label>State or province<input name="state" required maxLength={200} /></label>
+              <label>ZIP or postal code<input name="zip" required maxLength={200} /></label>
+              <p>Applies to open mailings for this subscription. If Andrew already has an export, send him the corrected address.</p>
+              <button type="submit" className="profile-button">Save mailing address</button>
+              <output role="status" />
+            </form>
+          </details>
           {selectedChoice.character === "Teacup Series" && selectedRows.length < 6 ? (
             <button type="button" className="profile-button" onClick={async (event) => {
               const button = event.currentTarget;
