@@ -186,7 +186,9 @@ export function buildRecipients(subscriptionRows: SubscriptionRow[], mailings: D
     const address = s.addressLine1 ?? "";
     const recipientId = buildRecipientId({ subscriberId: s.subscriberId, recipientName: s.recipientName, address });
     if (!groups.has(recipientId)) {
-      groups.set(recipientId, { subscriberId: s.subscriberId, name: s.recipientName, address, characters: new Set() });
+      const fullAddress = [address, s.addressLine2, s.city, [s.state, s.zip].filter(Boolean).join(" ")]
+        .filter(Boolean).join(", ");
+      groups.set(recipientId, { subscriberId: s.subscriberId, name: s.recipientName, address: fullAddress, characters: new Set() });
     }
     groups.get(recipientId)!.characters.add(s.character);
   }
