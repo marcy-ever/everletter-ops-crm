@@ -3,7 +3,7 @@ import { auth } from "@/auth";
 import { getDb } from "@/db";
 import { auditEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } from "@/db/schema";
 import { normalizeNorthPolePreviewOrder, type SquarespacePreviewOrder } from "@/lib/domain/squarespace-preview";
-import { normalizeCharacter } from "@/lib/domain/characters";
+import { normalizeCharacter, renewalCharacterKeys } from "@/lib/domain/characters";
 
 export async function GET() {
   const db = getDb();
@@ -47,7 +47,7 @@ export async function GET() {
     const monthly = order.plan === "Month-to-month";
     const matches = monthly && subscriberId ? (historyBySubscriber.get(subscriberId) ?? []).filter((entry) =>
       entry.recipient.trim().toLowerCase() === order.recipientName.trim().toLowerCase() &&
-      entry.character.toLowerCase() === order.character.toLowerCase()) : [];
+      renewalCharacterKeys(order.character, order.plan).includes(entry.character.trim().toLowerCase())) : [];
     const matchedOnce = new Set(matches.map((entry) => entry.subscriptionId)).size === 1;
     const lastScheduledLetter = Math.max(0, ...matches.map((entry) => entry.letter ?? 0));
     const lastMailedLetter = Math.max(0, ...matches.filter((entry) => entry.status === "Mailed").map((entry) => entry.letter ?? 0));

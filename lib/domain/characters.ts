@@ -64,3 +64,8 @@ export function envelopeStockForCharacter(character: unknown): string {
   if (kidCharacters.has(key)) return `${titleCase(key)} color envelope`;
   return "Adult standard envelope";
 }
+
+export function renewalCharacterKeys(character: string, plan: string): string[] {
+  const key = character.trim().toLowerCase();
+  return plan === "Month-to-month" && key === "oliver" ? [key, "new oliver"] : [key];
+}

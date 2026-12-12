@@ -1,4 +1,4 @@
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb } from "@/db";
 import { auditEvents, ingestionEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } from "@/db/schema";
@@ -6,6 +6,8 @@ import { batchDatesForOrder, upcomingBatchDates } from "@/lib/domain/batch-dates
 import { buildMailingId, buildRecipientId, buildSubscriberId, buildSubscriptionId } from "@/lib/domain/ids";
 import { plannedLetterCountForOrder } from "@/lib/domain/plans";
 import { birthdayPostcardMailDate, normalizeBirthdayDate, normalizeNorthPolePreviewOrder, type SquarespaceImportInput } from "@/lib/domain/squarespace-preview";
+
+import { renewalCharacterKeys } from "@/lib/domain/characters";
 
 const CHARACTERS = new Set(["Marley", "Old Marley", "Gazette", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"]);
 const PLANS = new Set(["Month-to-month", "6-month", "12-month", "One-time"]);
@@ -45,9 +47,10 @@ export async function POST(request: Request) {
       const subscriberMatches = await tx.select().from(subscribers).where(sql`lower(${subscribers.email}) = ${email}`).limit(2);
       if (subscriberMatches.length > 1) throw new ImportError(409, "More than one customer has this email. Please resolve the duplicate first.");
       let subscriber = subscriberMatches[0];
-      const subscriptionMatches = !subscriber || isBirthdayPostcard || isNorthPole ? [] : await tx.select().from(subscriptions).where(and(eq(subscriptions.subscriberId, subscriber.id), sql`lower(${subscriptions.recipientName}) = ${input.recipientName.trim().toLowerCase()}`, sql`lower(${subscriptions.character}) = ${input.character.toLowerCase()}`)).limit(2);
+      const subscriptionMatches = !subscriber || isBirthdayPostcard || isNorthPole ? [] : await tx.select().from(subscriptions).where(and(eq(subscriptions.subscriberId, subscriber.id), sql`lower(${subscriptions.recipientName}) = ${input.recipientName.trim().toLowerCase()}`, inArray(sql`lower(trim(${subscriptions.character}))`, renewalCharacterKeys(input.character, input.plan)))).limit(2);
       if (subscriptionMatches.length > 1) throw new ImportError(409, "This customer has duplicate matching subscriptions. Please resolve them first.");
       let subscription = subscriptionMatches[0];
+      const mailingCharacter = subscription?.character ?? input.character;
       const existingMailings = subscription ? await tx.select({ letterNumber: mailings.letterNumber, scheduledDate: mailings.scheduledDate }).from(mailings).where(eq(mailings.subscriptionId, subscription.id)) : [];
       const firstLetter = Math.max(0, ...existingMailings.map((row) => row.letterNumber || 0)) + 1;
       const count = subscription && input.plan === "Month-to-month"
@@ -65,7 +68,7 @@ export async function POST(request: Request) {
         : subscription
         ? upcomingBatchDates(firstAvailable > lastShipDate ? firstAvailable : lastShipDate).filter((date) => date > lastShipDate).slice(0, count)
         : defaultDates;
-      const plan = { subscriptionId: subscription?.id ?? null, recipientName: input.recipientName.trim(), character: input.character, firstLetter, dates };
+      const plan = { subscriptionId: subscription?.id ?? null, recipientName: input.recipientName.trim(), character: mailingCharacter, firstLetter, dates };
       const confirmation = JSON.stringify(plan);
       if (preview) return { ...plan, confirmation };
       if (expected !== undefined && expected !== confirmation) throw new ImportError(409, "The schedule changed. Preview this order again before applying it.");
@@ -91,7 +94,7 @@ export async function POST(request: Request) {
         const sourceRow = String(1_000_000_000 + review.id * 100 + index);
         const birthdayNote = isBirthdayPostcard ? `; BIRTHDAY: ${birthdayDate}; MAIL 7 DAYS BEFORE` : "";
         const northPoleNote = isNorthPole ? `; NORTH POLE CHILD FIRST NAME: ${String(input.childFirstName || "").trim()}; PREFERRED WOODLAND CHARACTER: ${String(input.preferredWoodlandCharacter || "").trim() || "None selected"}; NORTH POLE PERSONALIZATION: ${String(input.northPolePersonalization || "").trim() || "None provided"}` : "";
-        await tx.insert(mailings).values({ id: `${orderId}::${input.character}::${letterNumber}`, subscriptionId: subscription.id, appMailingId: buildMailingId({ orderId, recipientId, character: input.character, letterNumber, sourceRow }), lastSourceRow: sourceRow, letterNumber, scheduledDate: dates[index], status: "To Prepare", active: true, notes: `Imported from Squarespace order #${remote.orderNumber}${birthdayNote}${northPoleNote}`, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null });
+        await tx.insert(mailings).values({ id: `${orderId}::${mailingCharacter}::${letterNumber}`, subscriptionId: subscription.id, appMailingId: buildMailingId({ orderId, recipientId, character: mailingCharacter, letterNumber, sourceRow }), lastSourceRow: sourceRow, letterNumber, scheduledDate: dates[index], status: "To Prepare", active: true, notes: `Imported from Squarespace order #${remote.orderNumber}${birthdayNote}${northPoleNote}`, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null });
       }
       await tx.update(squarespaceOrderReviews).set({ status: "Imported", reviewedAt: new Date() }).where(eq(squarespaceOrderReviews.id, review.id));
       await tx.insert(ingestionEvents).values({ source: "squarespace_sync", rawPayload: { order: remote, corrections: input }, status: "success", summary: `Imported Squarespace order ${remote.orderNumber}: ${count} mailing(s)` });

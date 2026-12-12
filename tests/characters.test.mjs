@@ -99,3 +99,10 @@ test("birthday postcards are scheduled exactly seven calendar days before the bi
   assert.equal(birthdayPostcardMailDate("2027-08-04"), "2027-07-28");
   assert.equal(birthdayPostcardMailDate("2027-01-05"), "2026-12-29");
 });
+
+test("monthly Oliver checkout can continue New Oliver without matching Old Oliver", async () => {
+  const { renewalCharacterKeys } = await import("../lib/domain/characters.ts");
+  assert.deepEqual(renewalCharacterKeys("Oliver", "Month-to-month"), ["oliver", "new oliver"]);
+  assert.deepEqual(renewalCharacterKeys("Oliver", "6-month"), ["oliver"]);
+  assert.deepEqual(renewalCharacterKeys("Old Oliver", "Month-to-month"), ["old oliver"]);
+});
