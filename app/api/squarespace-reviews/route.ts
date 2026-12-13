@@ -2,7 +2,8 @@ import { desc, eq, inArray } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb } from "@/db";
 import { auditEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } from "@/db/schema";
-import { normalizeNorthPolePreviewOrder, type SquarespacePreviewOrder } from "@/lib/domain/squarespace-preview";
+import { normalizeNorthPolePreviewOrder, withPostcardSchedule, type SquarespacePreviewOrder } from "@/lib/domain/squarespace-preview";
+import { everletterTodayIso } from "@/lib/domain/mailing-rules";
 import { normalizeCharacter, renewalCharacterKeys } from "@/lib/domain/characters";
 
 export async function GET() {
@@ -29,7 +30,7 @@ export async function GET() {
     .where(inArray(orders.externalOrderNumber, orderNumbers)) : [];
   const recordedByNumber = Map.groupBy(recordedOrders, (order) => order.number);
   return Response.json({ reviews: rows.map((row) => {
-    const saved = normalizeNorthPolePreviewOrder(row.order as SquarespacePreviewOrder);
+    const saved = withPostcardSchedule(normalizeNorthPolePreviewOrder(row.order as SquarespacePreviewOrder), everletterTodayIso(new Date()));
     const parentId = saved.id.split("::item::")[0];
     const existing = (recordedByNumber.get(saved.orderNumber) ?? []).some(({ id }) =>
       id === `SQ-${saved.id}` || !saved.id.includes("::item::") || !id.startsWith(`SQ-${parentId}::item::`));

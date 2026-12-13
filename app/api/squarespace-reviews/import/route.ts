@@ -79,12 +79,19 @@ export async function POST(request: Request) {
       if (firstShipDate && (typeof firstShipDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(firstShipDate) || !Number.isFinite(Date.parse(firstShipDate)) || new Date(firstShipDate).toISOString().slice(0, 10) !== firstShipDate || isBirthdayPostcard || firstShipDate < orderDate || firstShipDate <= lastShipDate)) {
         throw new ImportError(400, "Choose a valid first mailing date on or after the order date and after any existing mailings.");
       }
-      const dates = isBirthdayPostcard ? [birthdayPostcardMailDate(birthdayDate)] : firstShipDate
+      const explicitPostcardDate = input.postcardMailDate ?? remote.postcardMailDate;
+      const postcardMailDate = isBirthdayPostcard
+        ? explicitPostcardDate ? normalizeBirthdayDate(explicitPostcardDate) : birthdayPostcardMailDate(birthdayDate, orderDate)
+        : "";
+      if (isBirthdayPostcard && (!postcardMailDate || postcardMailDate < orderDate)) {
+        throw new ImportError(400, "Choose a valid postcard mailing date on or after the order date.");
+      }
+      const dates = isBirthdayPostcard ? [postcardMailDate] : firstShipDate
         ? [firstShipDate, ...upcomingBatchDates(firstShipDate, 24).filter((date) => date > firstShipDate).slice(0, count - 1)]
         : subscription
         ? upcomingBatchDates(firstAvailable > lastShipDate ? firstAvailable : lastShipDate).filter((date) => date > lastShipDate).slice(0, count)
         : defaultDates;
-      const plan = { subscriptionId: subscription?.id ?? null, recipientName: input.recipientName.trim(), character: mailingCharacter, firstLetter, dates, existingMailing };
+      const plan = { subscriptionId: subscription?.id ?? null, recipientName: input.recipientName.trim(), character: mailingCharacter, firstLetter, dates, existingMailing, ...(isBirthdayPostcard ? { birthdayDate, postcardMailDate } : {}) };
       const confirmation = JSON.stringify(plan);
       if (preview) return { ...plan, confirmation };
       if ((existingMailing || expected !== undefined) && expected !== confirmation) throw new ImportError(409, "The schedule changed. Preview this order again before applying it.");
@@ -108,7 +115,7 @@ export async function POST(request: Request) {
       for (let index = 0; index < count; index += 1) {
         const letterNumber = firstLetter + index;
         const sourceRow = String(1_000_000_000 + review.id * 100 + index);
-        const birthdayNote = isBirthdayPostcard ? `; BIRTHDAY: ${birthdayDate}; MAIL 7 DAYS BEFORE` : "";
+        const birthdayNote = isBirthdayPostcard ? `; BIRTHDAY: ${birthdayDate}` : "";
         const northPoleNote = isNorthPole ? `; NORTH POLE CHILD FIRST NAME: ${String(input.childFirstName || "").trim()}; PREFERRED WOODLAND CHARACTER: ${String(input.preferredWoodlandCharacter || "").trim() || "None selected"}; NORTH POLE PERSONALIZATION: ${String(input.northPolePersonalization || "").trim() || "None provided"}` : "";
         await tx.insert(mailings).values({ id: `${orderId}::${mailingCharacter}::${letterNumber}`, subscriptionId: subscription.id, appMailingId: buildMailingId({ orderId, recipientId, character: mailingCharacter, letterNumber, sourceRow }), lastSourceRow: sourceRow, letterNumber, scheduledDate: dates[index], status: "To Prepare", active: true, notes: `Imported from Squarespace order #${remote.orderNumber}${birthdayNote}${northPoleNote}`, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null });
       }
@@ -116,7 +123,7 @@ export async function POST(request: Request) {
         await tx.insert(auditEvents).values({ actorEmail, kind: "squarespaceRenewalCredit", itemKey: existingMailing.id, newValue: orderId });
       }
       await tx.update(squarespaceOrderReviews).set({ status: "Imported", reviewedAt: new Date() }).where(eq(squarespaceOrderReviews.id, review.id));
-      await tx.insert(ingestionEvents).values({ source: "squarespace_sync", rawPayload: { order: remote, corrections: input, existingMailing }, status: "success", summary: `Imported Squarespace order ${remote.orderNumber}: ${count} mailing(s)` });
+      await tx.insert(ingestionEvents).values({ source: "squarespace_sync", rawPayload: { order: remote, corrections: { ...input, ...(isBirthdayPostcard ? { birthdayDate, postcardMailDate } : {}) }, existingMailing }, status: "success", summary: `Imported Squarespace order ${remote.orderNumber}: ${count} mailing(s)` });
       await tx.insert(auditEvents).values({ actorEmail, kind: "squarespaceImport", itemKey: remote.id, previousValue: "Pending review", newValue: `${subscriber.id}; ${subscription.id}; ${count} mailing(s)` });
       return { subscriberId: subscriber.id, mailingCount: count };
     });

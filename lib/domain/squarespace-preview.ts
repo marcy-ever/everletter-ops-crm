@@ -7,6 +7,7 @@ export interface SquarespacePreviewOrder {
   fulfillmentStatus?: string; testMode?: boolean;
   giftMessage?: string;
   birthdayDate?: string;
+  postcardMailDate?: string;
   childFirstName?: string;
   preferredWoodlandCharacter?: string;
   northPolePersonalization?: string;
@@ -23,6 +24,7 @@ export interface SquarespaceImportInput {
   character: string; plan: string;
   giftMessage?: string;
   birthdayDate?: string;
+  postcardMailDate?: string;
   childFirstName?: string;
   preferredWoodlandCharacter?: string;
   northPolePersonalization?: string;
@@ -39,12 +41,31 @@ export function normalizeBirthdayDate(value: unknown): string {
   return Number.isNaN(date.valueOf()) || date.toISOString().slice(0, 10) !== candidate ? "" : candidate;
 }
 
-export function birthdayPostcardMailDate(birthdayDate: unknown): string {
+export function birthdayPostcardMailDate(birthdayDate: unknown, referenceDate?: string): string {
   const normalized = normalizeBirthdayDate(birthdayDate);
   if (!normalized) return "";
-  const date = new Date(`${normalized}T00:00:00Z`);
+  const reference = normalizeBirthdayDate(referenceDate);
+  let occurrence = normalized;
+  if (reference && normalized < reference) {
+    const monthDay = normalized.slice(5);
+    for (let year = Number(reference.slice(0, 4)); year <= 9999; year += 1) {
+      occurrence = normalizeBirthdayDate(String(year).padStart(4, "0") + "-" + monthDay);
+      if (occurrence && occurrence >= reference) break;
+    }
+    if (!occurrence || occurrence < reference) return "";
+  }
+  const date = new Date(occurrence + "T00:00:00Z");
   date.setUTCDate(date.getUTCDate() - 7);
   return date.toISOString().slice(0, 10);
+}
+
+export function withPostcardSchedule(order: SquarespacePreviewOrder, today: string): SquarespacePreviewOrder {
+  if (order.character !== "Birthday Postcard") return order;
+  const birthdayDate = normalizeBirthdayDate(order.birthdayDate);
+  const postcardMailDate = normalizeBirthdayDate(order.postcardMailDate) || birthdayPostcardMailDate(birthdayDate, order.createdOn.slice(0, 10));
+  const warnings = order.warnings.filter((warning) => warning !== "Birthday postcard mail date has already passed");
+  if (postcardMailDate && postcardMailDate < today) warnings.push("Birthday postcard mail date has already passed");
+  return { ...order, birthdayDate, postcardMailDate, warnings };
 }
 
 export interface SquarespacePreviewState {

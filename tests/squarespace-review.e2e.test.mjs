@@ -254,3 +254,34 @@ test("a renewal counts an existing mailing and creates only the missing letter o
   assert.equal(credit.itemKey, existing.id);
   assert.equal(credit.newValue, "SQ-sq-renewal");
 });
+
+test("a staged birthday postcard preserves the birth year and previews and saves a separate mailing date", { skip }, async () => {
+  const { getDb } = await import("../db/index.ts");
+  const { ingestionEvents, mailings, subscriptions } = await import("../db/schema/index.ts");
+  const { GET, POST: stage } = await import("../app/api/squarespace-reviews/route.ts");
+  const { POST: importReview } = await import("../app/api/squarespace-reviews/import/route.ts");
+  const db = getDb();
+  await truncateAllTables(db);
+  const input = { email: "postcard@example.test", customerName: "Test Buyer", recipientName: "Test Recipient", addressLine1: "10 Example St", addressLine2: "", city: "Denver", addressState: "CO", postalCode: "80202", character: "Birthday Postcard", plan: "One-time", birthdayDate: "2022-02-14" };
+  const order = { id: "sq-postcard", orderNumber: "9121", createdOn: "2026-12-11T12:00:00Z", customerName: input.customerName, customerEmail: input.email, shippingAddress: input.addressLine1, products: ["Oliver Birthday Postcard"], details: [], paymentState: "PAID", recipientName: input.recipientName, character: input.character, plan: input.plan, birthdayDate: input.birthdayDate, existing: false, warnings: ["Birthday postcard mail date has already passed"] };
+  const staged = await stage(new Request("http://localhost/api/squarespace-reviews", { method: "POST", body: JSON.stringify({ order }) }));
+  const { reviewId } = await staged.json();
+  const pending = (await (await GET()).json()).reviews[0].order;
+  assert.equal(pending.birthdayDate, "2022-02-14");
+  assert.equal(pending.postcardMailDate, "2027-02-07");
+  const request = (preview, postcardMailDate, expected) => new Request("http://localhost/api/squarespace-reviews/import", { method: "POST", body: JSON.stringify({ reviewId, input: { ...input, postcardMailDate }, preview, expected }) });
+  const defaultPlan = await (await importReview(request(true))).json();
+  assert.deepEqual(defaultPlan.dates, ["2027-02-07"]);
+  assert.equal((await importReview(request(true, "2022-02-07"))).status, 400);
+  const adjusted = await (await importReview(request(true, "2027-02-08"))).json();
+  assert.deepEqual(adjusted.dates, ["2027-02-08"]);
+  assert.equal((await importReview(request(false, "2027-02-08", adjusted.confirmation))).status, 200);
+  const [mailing] = await db.select().from(mailings);
+  assert.equal(mailing.scheduledDate, "2027-02-08");
+  assert.match(mailing.notes, /BIRTHDAY: 2022-02-14/);
+  assert.equal((await db.select().from(subscriptions))[0].termType, "One-time");
+  const [ingestion] = await db.select().from(ingestionEvents)
+    .where(eq(ingestionEvents.summary, "Imported Squarespace order 9121: 1 mailing(s)"));
+  assert.equal(ingestion.rawPayload.corrections.birthdayDate, "2022-02-14");
+  assert.equal(ingestion.rawPayload.corrections.postcardMailDate, "2027-02-08");
+});

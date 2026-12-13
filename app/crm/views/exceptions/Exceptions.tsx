@@ -81,7 +81,7 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
     <div className="order-review-queue">{state.reviews.map(({ id, order: stagedOrder }) => {
       const order = withCheckoutMailingAddress(stagedOrder);
       const orderDate = order.createdOn.slice(0, 10);
-      const standardStart = !order.subscriberId && order.character !== "Birthday Postcard" && /^\d{4}-\d{2}-\d{2}$/.test(orderDate) && Number.isFinite(Date.parse(orderDate))
+      const standardStart = order.character === "Birthday Postcard" ? order.postcardMailDate || "" : !order.subscriberId && /^\d{4}-\d{2}-\d{2}$/.test(orderDate) && Number.isFinite(Date.parse(orderDate))
         ? batchDatesForOrder(orderDate, 1)[0] : "";
       return <details className="order-review-item" name="squarespace-review" key={id}>
       <summary className="order-review-summary">
@@ -149,7 +149,8 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       <label>Plan<select name="plan" defaultValue={order.plan}>{["Month-to-month", "6-month", "12-month", "One-time"].map((value) => <option key={value}>{value}</option>)}</select></label>
       {order.plan === "Month-to-month" && order.renewalProgress && <label>Count an existing letter<input name="existingLetterNumber" type="number" min={1} step={1} /><small>Optional. Enter the latest scheduled letter if this renewal pays for it.</small></label>}
       {order.character !== "Birthday Postcard" && <label>First mailing date<input name="firstShipDate" type="date" min={orderDate} /><small>Optional. Later letters follow the regular batch schedule.</small></label>}
-      {order.character === "Birthday Postcard" && <label>Child&apos;s birthday<input name="birthdayDate" type="date" defaultValue={order.birthdayDate || ""} required /><small>Mail date is automatically set to seven days before.</small></label>}
+      {order.character === "Birthday Postcard" && <label>Child&apos;s birthday<input name="birthdayDate" type="date" defaultValue={order.birthdayDate || ""} required /></label>}
+      {order.character === "Birthday Postcard" && <label>Postcard mailing date<input name="postcardMailDate" type="date" min={orderDate} defaultValue={order.postcardMailDate || ""} /><small>Defaults to seven days before the upcoming birthday.</small></label>}
       </fieldset>
       {order.character === "North Pole" && <fieldset className="north-pole-review-fields"><legend>North Pole personalization</legend><label>Child&apos;s first name for letter salutation<input name="childFirstName" defaultValue={order.childFirstName || ""} required /></label><label>Preferred woodland character<input name="preferredWoodlandCharacter" defaultValue={order.preferredWoodlandCharacter || ""} /><small>This selects the woodland-character version; it does not change the production series from North Pole.</small></label><label>Tell us something wonderful…<textarea name="northPolePersonalization" defaultValue={order.northPolePersonalization || ""} /><small>Printer personalization for the North Pole letter—not a handwritten gift message.</small></label></fieldset>}
       <div data-import-preview role="status" style={{ whiteSpace: "pre-line" }} />

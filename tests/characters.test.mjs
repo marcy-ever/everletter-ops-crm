@@ -106,3 +106,16 @@ test("monthly Oliver checkout can continue New Oliver without matching Old Olive
   assert.deepEqual(renewalCharacterKeys("Oliver", "6-month"), ["oliver"]);
   assert.deepEqual(renewalCharacterKeys("Old Oliver", "Month-to-month"), ["old oliver"]);
 });
+
+test("postcard scheduling uses the next birthday and preserves explicit mail dates", async () => {
+  const { withPostcardSchedule } = await import("../lib/domain/squarespace-preview.ts");
+  const historical = { character: "Birthday Postcard", birthdayDate: "2/14/2022", createdOn: "2026-12-11", warnings: ["Birthday postcard mail date has already passed"] };
+  const repaired = withPostcardSchedule(historical, "2026-12-13");
+  assert.equal(repaired.birthdayDate, "2022-02-14");
+  assert.equal(repaired.postcardMailDate, "2027-02-07");
+  assert.deepEqual(repaired.warnings, []);
+  assert.equal(birthdayPostcardMailDate("2020-01-05", "2026-12-13"), "2026-12-29");
+  const explicit = withPostcardSchedule({ ...historical, postcardMailDate: "2027-02-09" }, "2027-02-10");
+  assert.equal(explicit.postcardMailDate, "2027-02-09");
+  assert.deepEqual(explicit.warnings, ["Birthday postcard mail date has already passed"]);
+});
