@@ -14,7 +14,7 @@ const PLANS = new Set(["Month-to-month", "6-month", "12-month", "One-time"]);
 
 export async function POST(request: Request) {
   try {
-    const { reviewId, input, preview, expected, firstShipDate } = await request.json() as { reviewId?: number; input?: SquarespaceImportInput; preview?: boolean; expected?: string; firstShipDate?: string };
+    const { reviewId, input, preview, expected, firstShipDate, existingLetterNumber } = await request.json() as { reviewId?: number; input?: SquarespaceImportInput; preview?: boolean; expected?: string; firstShipDate?: string; existingLetterNumber?: number };
     if (!Number.isInteger(reviewId) || !input) return Response.json({ error: "That order review is incomplete." }, { status: 400 });
     const email = input.email.trim().toLowerCase();
     const isBirthdayPostcard = input.character === "Birthday Postcard";
@@ -51,15 +51,31 @@ export async function POST(request: Request) {
       if (subscriptionMatches.length > 1) throw new ImportError(409, "This customer has duplicate matching subscriptions. Please resolve them first.");
       let subscription = subscriptionMatches[0];
       const mailingCharacter = subscription?.character ?? input.character;
-      const existingMailings = subscription ? await tx.select({ letterNumber: mailings.letterNumber, scheduledDate: mailings.scheduledDate }).from(mailings).where(eq(mailings.subscriptionId, subscription.id)) : [];
+      const existingMailings = subscription ? await tx.select({ id: mailings.id, active: mailings.active, letterNumber: mailings.letterNumber, scheduledDate: mailings.scheduledDate }).from(mailings).where(eq(mailings.subscriptionId, subscription.id)).for("update") : [];
       const firstLetter = Math.max(0, ...existingMailings.map((row) => row.letterNumber || 0)) + 1;
-      const count = subscription && input.plan === "Month-to-month"
+      const plannedCount = subscription && input.plan === "Month-to-month"
         ? 2
         : plannedLetterCountForOrder(input.plan, input.character);
       const orderDate = remote.createdOn.slice(0, 10);
       const lastShipDate = existingMailings.map((row) => row.scheduledDate ?? "").sort().at(-1) ?? "";
+      let existingMailing: { id: string; letterNumber: number; scheduledDate: string } | undefined;
+      if (existingLetterNumber !== undefined) {
+        const matches = existingMailings.filter((row) => row.letterNumber === existingLetterNumber);
+        const candidate = matches[0];
+        if (!subscription || input.plan !== "Month-to-month" || remote.plan !== "Month-to-month" ||
+            !Number.isInteger(existingLetterNumber) || existingLetterNumber < 1 || matches.length !== 1 ||
+            existingLetterNumber !== firstLetter - 1 || !candidate.active || !candidate.scheduledDate ||
+            candidate.scheduledDate !== lastShipDate || candidate.scheduledDate < orderDate) {
+          throw new ImportError(409, "Choose the latest active letter on this monthly subscription, scheduled on or after the renewal date.");
+        }
+        const [previousCredit] = await tx.select({ id: auditEvents.id }).from(auditEvents)
+          .where(and(eq(auditEvents.kind, "squarespaceRenewalCredit"), eq(auditEvents.itemKey, candidate.id))).limit(1);
+        if (previousCredit) throw new ImportError(409, "That mailing already counts toward another renewal.");
+        existingMailing = { id: candidate.id, letterNumber: existingLetterNumber, scheduledDate: candidate.scheduledDate };
+      }
+      const count = existingMailing ? 1 : plannedCount;
       const defaultDates = batchDatesForOrder(orderDate, count);
-      const firstAvailable = firstShipDate || defaultDates[0];
+      const firstAvailable = firstShipDate || existingMailing?.scheduledDate || defaultDates[0];
       if (firstShipDate && (typeof firstShipDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(firstShipDate) || !Number.isFinite(Date.parse(firstShipDate)) || new Date(firstShipDate).toISOString().slice(0, 10) !== firstShipDate || isBirthdayPostcard || firstShipDate < orderDate || firstShipDate <= lastShipDate)) {
         throw new ImportError(400, "Choose a valid first mailing date on or after the order date and after any existing mailings.");
       }
@@ -68,10 +84,10 @@ export async function POST(request: Request) {
         : subscription
         ? upcomingBatchDates(firstAvailable > lastShipDate ? firstAvailable : lastShipDate).filter((date) => date > lastShipDate).slice(0, count)
         : defaultDates;
-      const plan = { subscriptionId: subscription?.id ?? null, recipientName: input.recipientName.trim(), character: mailingCharacter, firstLetter, dates };
+      const plan = { subscriptionId: subscription?.id ?? null, recipientName: input.recipientName.trim(), character: mailingCharacter, firstLetter, dates, existingMailing };
       const confirmation = JSON.stringify(plan);
       if (preview) return { ...plan, confirmation };
-      if (expected !== undefined && expected !== confirmation) throw new ImportError(409, "The schedule changed. Preview this order again before applying it.");
+      if ((existingMailing || expected !== undefined) && expected !== confirmation) throw new ImportError(409, "The schedule changed. Preview this order again before applying it.");
       if (!subscriber) {
         const subscriberId = buildSubscriberId({ email, recipientName: input.recipientName, address: input.addressLine1 });
         [subscriber] = await tx.insert(subscribers).values({ id: subscriberId, email, name: input.customerName.trim() }).returning();
@@ -82,7 +98,7 @@ export async function POST(request: Request) {
       const address = [input.addressLine1, input.addressLine2, input.city, input.addressState, input.postalCode].filter(Boolean).join(" ");
       const recipientId = buildRecipientId({ subscriberId: subscriber.id, recipientName: input.recipientName, address });
       if (subscription) {
-        [subscription] = await tx.update(subscriptions).set({ status: "Active", termType: input.plan, totalLettersExpected: Math.max(subscription.totalLettersExpected, firstLetter - 1) + count, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null }).where(eq(subscriptions.id, subscription.id)).returning();
+        [subscription] = await tx.update(subscriptions).set({ status: "Active", termType: input.plan, totalLettersExpected: existingMailing ? Math.max(subscription.totalLettersExpected, firstLetter) : Math.max(subscription.totalLettersExpected, firstLetter - 1) + count, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null }).where(eq(subscriptions.id, subscription.id)).returning();
       } else {
         const subscriptionId = buildSubscriptionId({ recipientId, character: input.character, plan: isBirthdayPostcard || isNorthPole ? `${input.plan}-${remote.id}` : input.plan });
         [subscription] = await tx.insert(subscriptions).values({ id: subscriptionId, subscriberId: subscriber.id, character: input.character, termType: input.plan, status: "Active", startedAt: remote.createdOn ? new Date(remote.createdOn) : null, totalLettersExpected: count, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null }).returning();
@@ -96,8 +112,11 @@ export async function POST(request: Request) {
         const northPoleNote = isNorthPole ? `; NORTH POLE CHILD FIRST NAME: ${String(input.childFirstName || "").trim()}; PREFERRED WOODLAND CHARACTER: ${String(input.preferredWoodlandCharacter || "").trim() || "None selected"}; NORTH POLE PERSONALIZATION: ${String(input.northPolePersonalization || "").trim() || "None provided"}` : "";
         await tx.insert(mailings).values({ id: `${orderId}::${mailingCharacter}::${letterNumber}`, subscriptionId: subscription.id, appMailingId: buildMailingId({ orderId, recipientId, character: mailingCharacter, letterNumber, sourceRow }), lastSourceRow: sourceRow, letterNumber, scheduledDate: dates[index], status: "To Prepare", active: true, notes: `Imported from Squarespace order #${remote.orderNumber}${birthdayNote}${northPoleNote}`, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null });
       }
+      if (existingMailing) {
+        await tx.insert(auditEvents).values({ actorEmail, kind: "squarespaceRenewalCredit", itemKey: existingMailing.id, newValue: orderId });
+      }
       await tx.update(squarespaceOrderReviews).set({ status: "Imported", reviewedAt: new Date() }).where(eq(squarespaceOrderReviews.id, review.id));
-      await tx.insert(ingestionEvents).values({ source: "squarespace_sync", rawPayload: { order: remote, corrections: input }, status: "success", summary: `Imported Squarespace order ${remote.orderNumber}: ${count} mailing(s)` });
+      await tx.insert(ingestionEvents).values({ source: "squarespace_sync", rawPayload: { order: remote, corrections: input, existingMailing }, status: "success", summary: `Imported Squarespace order ${remote.orderNumber}: ${count} mailing(s)` });
       await tx.insert(auditEvents).values({ actorEmail, kind: "squarespaceImport", itemKey: remote.id, previousValue: "Pending review", newValue: `${subscriber.id}; ${subscription.id}; ${count} mailing(s)` });
       return { subscriberId: subscriber.id, mailingCount: count };
     });

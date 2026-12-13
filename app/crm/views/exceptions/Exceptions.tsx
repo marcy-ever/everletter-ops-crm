@@ -45,7 +45,7 @@ export interface ExceptionsProps {
   onConfirmPhotoReview?: (reviewId: number, mailingId: string) => Promise<void>;
   onDeletePhotoReview?: (reviewId: number) => Promise<void>;
   squarespaceReviews?: SquarespaceOrderReviewState | null;
-  onImportSquarespaceReview?: (reviewId: number, input: SquarespaceImportInput, options: { preview?: boolean; expected?: string; firstShipDate?: string }) => Promise<import("@/lib/client/squarespace-preview").SquarespaceImportPreview | void>;
+  onImportSquarespaceReview?: (reviewId: number, input: SquarespaceImportInput, options: { preview?: boolean; expected?: string; firstShipDate?: string; existingLetterNumber?: number }) => Promise<import("@/lib/client/squarespace-preview").SquarespaceImportPreview | void>;
   onIgnoreSquarespaceReview?: (reviewId: number) => Promise<void>;
   today?: string;
 }
@@ -105,11 +105,14 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       if (submit) submit.disabled = true;
       if (error) error.textContent = "";
       try {
-        const result = await onImport(id, values as unknown as SquarespaceImportInput, { preview: !apply, expected: apply ? expected : undefined, firstShipDate: values.firstShipDate || undefined });
+        const result = await onImport(id, values as unknown as SquarespaceImportInput, { preview: !apply, expected: apply ? expected : undefined, firstShipDate: values.firstShipDate || undefined, existingLetterNumber: values.existingLetterNumber ? Number(values.existingLetterNumber) : undefined });
         if (!apply && result && JSON.stringify(Object.fromEntries(new FormData(form))) === fingerprint) {
           form.dataset.importConfirmation = result.confirmation;
           form.dataset.previewInputs = fingerprint;
-          if (output) output.textContent = `${result.dates.length} mailings · ${result.subscriptionId ? "Existing subscription" : "New subscription"}\n${result.dates.map((date, index) => `Letter ${result.firstLetter + index} · ${formatDate(date)}`).join("\n")}`;
+          if (output && result.existingMailing) {
+            const existing = result.existingMailing;
+            output.textContent = "Count existing Letter " + existing.letterNumber + " · " + formatDate(existing.scheduledDate) + "\nAdd Letter " + result.firstLetter + " · " + formatDate(result.dates[0]);
+          } else if (output) output.textContent = `${result.dates.length} mailings · ${result.subscriptionId ? "Existing subscription" : "New subscription"}\n${result.dates.map((date, index) => `Letter ${result.firstLetter + index} · ${formatDate(date)}`).join("\n")}`;
           if (submit) submit.textContent = result.subscriptionId ? "Apply renewal" : "Import order";
         }
       } catch (caught) {
@@ -144,6 +147,7 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       <fieldset className="order-review-fields"><legend>Subscription</legend>
       <label>Character<select name="character" defaultValue={order.character}>{["Marley", "Old Marley", "Gazette", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"].map((value) => <option key={value}>{value}</option>)}</select></label>
       <label>Plan<select name="plan" defaultValue={order.plan}>{["Month-to-month", "6-month", "12-month", "One-time"].map((value) => <option key={value}>{value}</option>)}</select></label>
+      {order.plan === "Month-to-month" && order.renewalProgress && <label>Count an existing letter<input name="existingLetterNumber" type="number" min={1} step={1} /><small>Optional. Enter the latest scheduled letter if this renewal pays for it.</small></label>}
       {order.character !== "Birthday Postcard" && <label>First mailing date<input name="firstShipDate" type="date" min={orderDate} /><small>Optional. Later letters follow the regular batch schedule.</small></label>}
       {order.character === "Birthday Postcard" && <label>Child&apos;s birthday<input name="birthdayDate" type="date" defaultValue={order.birthdayDate || ""} required /><small>Mail date is automatically set to seven days before.</small></label>}
       </fieldset>

@@ -27,9 +27,9 @@ export async function syncNewSquarespaceOrders(): Promise<number> {
   return Number(body.staged || 0);
 }
 
-export type SquarespaceImportPreview = { subscriptionId: string | null; recipientName: string; character: string; firstLetter: number; dates: string[]; confirmation: string };
+export type SquarespaceImportPreview = { subscriptionId: string | null; recipientName: string; character: string; firstLetter: number; dates: string[]; existingMailing?: { id: string; letterNumber: number; scheduledDate: string }; confirmation: string };
 
-export async function importSquarespaceReview(reviewId: number, input: SquarespaceImportInput, options?: { preview?: boolean; expected?: string; firstShipDate?: string }): Promise<SquarespaceImportPreview> {
+export async function importSquarespaceReview(reviewId: number, input: SquarespaceImportInput, options?: { preview?: boolean; expected?: string; firstShipDate?: string; existingLetterNumber?: number }): Promise<SquarespaceImportPreview> {
   let response: Response;
   try {
     response = await fetch("/api/squarespace-reviews/import", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ reviewId, input, ...options }), signal: AbortSignal.timeout(30_000) });
