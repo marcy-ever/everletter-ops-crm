@@ -35,7 +35,7 @@ import { batchDatesForOrder } from "@/lib/domain/batch-dates";
 import { exceptionReviewKey } from "@/lib/domain/keys";
 import type { DatasetException } from "@/lib/domain/dataset";
 import type { BatchPhotoReviewState } from "@/lib/client/batch-mailing-photos";
-import { withCheckoutMailingAddress, type SquarespaceImportInput, type SquarespaceOrderReviewState } from "@/lib/domain/squarespace-preview";
+import { POSTCARD_SENDERS, withCheckoutMailingAddress, type SquarespaceImportInput, type SquarespaceOrderReviewState } from "@/lib/domain/squarespace-preview";
 
 export interface ExceptionsProps {
   rows: DatasetException[];
@@ -86,7 +86,7 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       return <details className="order-review-item" name="squarespace-review" key={id}>
       <summary className="order-review-summary">
         <span><strong>{order.recipientName || order.customerName}</strong><small>#{order.orderNumber}</small></span>
-        <span>{order.character} · {order.plan}</span>
+        <span>{order.character} · {order.plan}{order.postcardSender ? " · From " + order.postcardSender : ""}</span>
         <span data-first-mailing>{order.existing ? "Already in CRM" : order.renewalProgress
           ? <><strong>Next letters {order.renewalProgress.lastScheduledLetter + 1}–{order.renewalProgress.lastScheduledLetter + 2}</strong><small>{order.renewalProgress.lastMailedLetter ? `Last mailed: Letter ${order.renewalProgress.lastMailedLetter}` : "No mailed letter recorded"}</small></>
           : order.renewalNeedsMatch ? "Check mailing history" : standardStart ? `Proposed ${formatDate(standardStart)}` : "Preview for date"}</span>
@@ -112,6 +112,8 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
           if (output && result.existingMailing) {
             const existing = result.existingMailing;
             output.textContent = "Count existing Letter " + existing.letterNumber + " · " + formatDate(existing.scheduledDate) + "\nAdd Letter " + result.firstLetter + " · " + formatDate(result.dates[0]);
+          } else if (output && result.postcardSender) {
+            output.textContent = "Birthday postcard from " + result.postcardSender + " · " + formatDate(result.dates[0]);
           } else if (output) output.textContent = `${result.dates.length} mailings · ${result.subscriptionId ? "Existing subscription" : "New subscription"}\n${result.dates.map((date, index) => `Letter ${result.firstLetter + index} · ${formatDate(date)}`).join("\n")}`;
           if (submit) submit.textContent = result.subscriptionId ? "Apply renewal" : "Import order";
         }
@@ -149,6 +151,7 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       <label>Plan<select name="plan" defaultValue={order.plan}>{["Month-to-month", "6-month", "12-month", "One-time"].map((value) => <option key={value}>{value}</option>)}</select></label>
       {order.plan === "Month-to-month" && order.renewalProgress && <label>Count an existing letter<input name="existingLetterNumber" type="number" min={1} step={1} /><small>Optional. Enter the latest scheduled letter if this renewal pays for it.</small></label>}
       {order.character !== "Birthday Postcard" && <label>First mailing date<input name="firstShipDate" type="date" min={orderDate} /><small>Optional. Later letters follow the regular batch schedule.</small></label>}
+      {order.character === "Birthday Postcard" && <label>Postcard from<select name="postcardSender" defaultValue={order.postcardSender || ""} required><option value="">Choose a character</option>{POSTCARD_SENDERS.map((sender) => <option key={sender}>{sender}</option>)}</select></label>}
       {order.character === "Birthday Postcard" && <label>Child&apos;s birthday<input name="birthdayDate" type="date" defaultValue={order.birthdayDate || ""} required /></label>}
       {order.character === "Birthday Postcard" && <label>Postcard mailing date<input name="postcardMailDate" type="date" min={orderDate} defaultValue={order.postcardMailDate || ""} /><small>Defaults to seven days before the upcoming birthday.</small></label>}
       </fieldset>

@@ -8,6 +8,7 @@ export interface SquarespacePreviewOrder {
   giftMessage?: string;
   birthdayDate?: string;
   postcardMailDate?: string;
+  postcardSender?: string;
   childFirstName?: string;
   preferredWoodlandCharacter?: string;
   northPolePersonalization?: string;
@@ -25,6 +26,7 @@ export interface SquarespaceImportInput {
   giftMessage?: string;
   birthdayDate?: string;
   postcardMailDate?: string;
+  postcardSender?: string;
   childFirstName?: string;
   preferredWoodlandCharacter?: string;
   northPolePersonalization?: string;
@@ -59,13 +61,35 @@ export function birthdayPostcardMailDate(birthdayDate: unknown, referenceDate?: 
   return date.toISOString().slice(0, 10);
 }
 
+export const POSTCARD_SENDERS = ["Oliver", "Ringo", "Harper", "Marley"] as const;
+
+export function normalizePostcardSender(value: unknown): string {
+  const name = String(value || "").trim().toLowerCase();
+  return POSTCARD_SENDERS.find((sender) => sender.toLowerCase() === name) || "";
+}
+
+export function postcardSenderFromDetails(details: string[]): string {
+  const choices = details.flatMap((detail) => {
+    const option = detail.match(/^(?:character|(?:choose|select|preferred|postcard|which) (?:a |your |woodland )?character(?:\?)?|postcard from|sender):\s*(.+)$/i);
+    return option ? [normalizePostcardSender(option[1])] : [];
+  });
+  const unique = [...new Set(choices)];
+  return unique.length === 1 ? unique[0] : "";
+}
+
+export function postcardSenderFromNotes(notes: string | undefined): string {
+  return normalizePostcardSender(notes?.match(/(?:^|;\s*)POSTCARD FROM:\s*([^;]+)/i)?.[1]);
+}
+
 export function withPostcardSchedule(order: SquarespacePreviewOrder, today: string): SquarespacePreviewOrder {
   if (order.character !== "Birthday Postcard") return order;
   const birthdayDate = normalizeBirthdayDate(order.birthdayDate);
   const postcardMailDate = normalizeBirthdayDate(order.postcardMailDate) || birthdayPostcardMailDate(birthdayDate, order.createdOn.slice(0, 10));
-  const warnings = order.warnings.filter((warning) => warning !== "Birthday postcard mail date has already passed");
+  const postcardSender = normalizePostcardSender(order.postcardSender) || postcardSenderFromDetails(order.details ?? []);
+  const warnings = order.warnings.filter((warning) => warning !== "Birthday postcard mail date has already passed" && warning !== "Postcard sender needs review");
+  if (!postcardSender) warnings.push("Postcard sender needs review");
   if (postcardMailDate && postcardMailDate < today) warnings.push("Birthday postcard mail date has already passed");
-  return { ...order, birthdayDate, postcardMailDate, warnings };
+  return { ...order, birthdayDate, postcardMailDate, postcardSender, warnings };
 }
 
 export interface SquarespacePreviewState {

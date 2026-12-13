@@ -263,15 +263,17 @@ test("a staged birthday postcard preserves the birth year and previews and saves
   const db = getDb();
   await truncateAllTables(db);
   const input = { email: "postcard@example.test", customerName: "Test Buyer", recipientName: "Test Recipient", addressLine1: "10 Example St", addressLine2: "", city: "Denver", addressState: "CO", postalCode: "80202", character: "Birthday Postcard", plan: "One-time", birthdayDate: "2022-02-14" };
-  const order = { id: "sq-postcard", orderNumber: "9121", createdOn: "2026-12-11T12:00:00Z", customerName: input.customerName, customerEmail: input.email, shippingAddress: input.addressLine1, products: ["Oliver Birthday Postcard"], details: [], paymentState: "PAID", recipientName: input.recipientName, character: input.character, plan: input.plan, birthdayDate: input.birthdayDate, existing: false, warnings: ["Birthday postcard mail date has already passed"] };
+  const order = { id: "sq-postcard", orderNumber: "9121", createdOn: "2026-12-11T12:00:00Z", customerName: input.customerName, customerEmail: input.email, shippingAddress: input.addressLine1, products: ["Birthday Postcard from an Everletter Friend"], details: ["Character: Oliver"], paymentState: "PAID", recipientName: input.recipientName, character: input.character, plan: input.plan, birthdayDate: input.birthdayDate, existing: false, warnings: ["Birthday postcard mail date has already passed"] };
   const staged = await stage(new Request("http://localhost/api/squarespace-reviews", { method: "POST", body: JSON.stringify({ order }) }));
   const { reviewId } = await staged.json();
   const pending = (await (await GET()).json()).reviews[0].order;
   assert.equal(pending.birthdayDate, "2022-02-14");
   assert.equal(pending.postcardMailDate, "2027-02-07");
-  const request = (preview, postcardMailDate, expected) => new Request("http://localhost/api/squarespace-reviews/import", { method: "POST", body: JSON.stringify({ reviewId, input: { ...input, postcardMailDate }, preview, expected }) });
+  const request = (preview, postcardMailDate, expected, postcardSender) => new Request("http://localhost/api/squarespace-reviews/import", { method: "POST", body: JSON.stringify({ reviewId, input: { ...input, postcardMailDate, postcardSender }, preview, expected }) });
   const defaultPlan = await (await importReview(request(true))).json();
   assert.deepEqual(defaultPlan.dates, ["2027-02-07"]);
+  assert.equal(defaultPlan.postcardSender, "Oliver");
+  assert.equal((await importReview(request(true, "2027-02-07", undefined, "Legends"))).status, 400);
   assert.equal((await importReview(request(true, "2022-02-07"))).status, 400);
   const adjusted = await (await importReview(request(true, "2027-02-08"))).json();
   assert.deepEqual(adjusted.dates, ["2027-02-08"]);
@@ -279,9 +281,40 @@ test("a staged birthday postcard preserves the birth year and previews and saves
   const [mailing] = await db.select().from(mailings);
   assert.equal(mailing.scheduledDate, "2027-02-08");
   assert.match(mailing.notes, /BIRTHDAY: 2022-02-14/);
+  assert.match(mailing.notes, /POSTCARD FROM: Oliver/);
   assert.equal((await db.select().from(subscriptions))[0].termType, "One-time");
   const [ingestion] = await db.select().from(ingestionEvents)
     .where(eq(ingestionEvents.summary, "Imported Squarespace order 9121: 1 mailing(s)"));
   assert.equal(ingestion.rawPayload.corrections.birthdayDate, "2022-02-14");
+  assert.equal(ingestion.rawPayload.corrections.postcardSender, "Oliver");
   assert.equal(ingestion.rawPayload.corrections.postcardMailDate, "2027-02-08");
+});
+
+test("the birthday postcard uses its own selected option on a mixed order", { skip }, async () => {
+  const { GET: preview } = await import("../app/api/squarespace-preview/route.ts");
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.SQUARESPACE_API_KEY;
+  process.env.SQUARESPACE_API_KEY = "test-key";
+  globalThis.fetch = async () => Response.json({ result: [{
+    id: "sq-mixed-postcard", orderNumber: "9109", createdOn: "2026-12-11T12:00:00Z", customerEmail: "mixed@example.test", paymentState: "PAID",
+    formSubmission: [{ label: "Character", value: "Harper" }],
+    lineItems: [
+      { id: "postcard", productName: "Birthday Postcard from an Everletter Friend", variantOptions: [{ optionName: "Character", value: "Oliver" }], customizations: [{ label: "Child's Birthday", value: "08/04/2021" }] },
+      { id: "subscription", productName: "The Legends Series – 12-Month Plan", variantOptions: [{ optionName: "Character", value: "Legends" }] },
+    ],
+  }] });
+  try {
+    const { orders } = await (await preview()).json();
+    const [postcard, subscription] = orders;
+    assert.equal(postcard.id, "sq-mixed-postcard::item::postcard");
+    assert.equal(postcard.character, "Birthday Postcard");
+    assert.equal(postcard.postcardSender, "Oliver");
+    assert.equal(postcard.postcardMailDate, "2027-07-28");
+    assert.equal(subscription.id, "sq-mixed-postcard::item::subscription");
+    assert.equal(subscription.character, "Legends");
+    assert.equal(subscription.postcardSender, undefined);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.SQUARESPACE_API_KEY; else process.env.SQUARESPACE_API_KEY = originalKey;
+  }
 });

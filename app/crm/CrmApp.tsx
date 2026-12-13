@@ -1,5 +1,7 @@
 "use client";
 
+import { postcardSenderFromNotes } from "@/lib/domain/squarespace-preview";
+
 import { useEffect, useSyncExternalStore, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { isOpenStatus, todayIso } from "@/lib/domain/mailing-rules";
@@ -547,7 +549,7 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
         <div className="panel-head"><div><h3>Birthday postcard reminders</h3><p>Mail in-house · Marcy or Ashley</p></div></div>
         <ul>
           {postcards.map((mailing) => <li key={mailingKey(mailing)}>
-            {mailing.recipientName} · {formatDate(mailing.shipDate)}
+            {mailing.recipientName} · {formatDate(mailing.shipDate)} · {postcardSenderFromNotes(mailing.notes) ? "From " + postcardSenderFromNotes(mailing.notes) : "Postcard sender needs review"}
             {mailing.shipDate && mailing.shipDate < today ? " · Overdue" : mailing.shipDate === today ? " · Due today" : ""}
           </li>)}
         </ul>

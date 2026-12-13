@@ -109,7 +109,7 @@ test("monthly Oliver checkout can continue New Oliver without matching Old Olive
 
 test("postcard scheduling uses the next birthday and preserves explicit mail dates", async () => {
   const { withPostcardSchedule } = await import("../lib/domain/squarespace-preview.ts");
-  const historical = { character: "Birthday Postcard", birthdayDate: "2/14/2022", createdOn: "2026-12-11", warnings: ["Birthday postcard mail date has already passed"] };
+  const historical = { character: "Birthday Postcard", birthdayDate: "2/14/2022", createdOn: "2026-12-11", details: ["Character: Oliver"], warnings: ["Birthday postcard mail date has already passed"] };
   const repaired = withPostcardSchedule(historical, "2026-12-13");
   assert.equal(repaired.birthdayDate, "2022-02-14");
   assert.equal(repaired.postcardMailDate, "2027-02-07");
@@ -118,4 +118,16 @@ test("postcard scheduling uses the next birthday and preserves explicit mail dat
   const explicit = withPostcardSchedule({ ...historical, postcardMailDate: "2027-02-09" }, "2027-02-10");
   assert.equal(explicit.postcardMailDate, "2027-02-09");
   assert.deepEqual(explicit.warnings, ["Birthday postcard mail date has already passed"]);
+});
+
+test("postcard sender choices match checkout and ambiguous or legacy missing senders stay unknown", async () => {
+  const { POSTCARD_SENDERS, postcardSenderFromDetails, postcardSenderFromNotes } = await import("../lib/domain/squarespace-preview.ts");
+  assert.deepEqual(POSTCARD_SENDERS, ["Oliver", "Ringo", "Harper", "Marley"]);
+  for (const sender of POSTCARD_SENDERS) {
+    assert.equal(postcardSenderFromDetails(["Character: " + sender]), sender);
+  }
+  assert.equal(postcardSenderFromDetails(["Character: Oliver", "Postcard from: Marley"]), "");
+  assert.equal(postcardSenderFromDetails(["Character: Legends"]), "");
+  assert.equal(postcardSenderFromNotes("BIRTHDAY: 2022-02-14"), "");
+  assert.equal(postcardSenderFromNotes("BIRTHDAY: 2022-02-14; POSTCARD FROM: Oliver"), "Oliver");
 });

@@ -1,3 +1,4 @@
+import { postcardSenderFromNotes } from "@/lib/domain/squarespace-preview";
 // Phase 1, step 12 of the app.js decomposition (CLAUDE.md) - the profile
 // pane half of the Subscribers view, the largest view migrated so far.
 // Renders both a desktop table and a mobile card list for the same open-
@@ -375,7 +376,7 @@ export default function SubscriberProfile({ data, onPrintAllEnvelopes, onPrintEn
                     const value = event.currentTarget.value;
                     if (value && value !== mailing.shipDate) onShipDateChange(mailing, value);
                   }} /></td>
-                  <td>{mailing.character}</td>
+                  <td>{mailing.character}{mailing.character === "Birthday Postcard" && <small>{postcardSenderFromNotes(mailing.notes) ? "From " + postcardSenderFromNotes(mailing.notes) : "Sender needs review"}</small>}</td>
                   <td>{mailing.plan}</td>
                   <td><input className="letter-number-input" type="number" min="1" defaultValue={mailing.letterNumber} aria-label={`Letter number for ${mailing.character}`} onBlur={(event) => {
                     const value = event.currentTarget.value.trim();
