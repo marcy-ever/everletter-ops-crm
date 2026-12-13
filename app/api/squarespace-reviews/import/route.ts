@@ -75,6 +75,12 @@ export async function POST(request: Request) {
       }
       const count = existingMailing ? 1 : plannedCount;
       const defaultDates = batchDatesForOrder(orderDate, count);
+      if (subscription && input.plan === "Month-to-month" && !existingMailing && lastShipDate >= defaultDates[1]) {
+        throw new ImportError(409, "Mailing history already covers this payment window. Check which letters were paid before applying this order.");
+      }
+      if (!subscription && firstShipDate && firstShipDate < defaultDates[0]) {
+        throw new ImportError(400, "New orders must meet the seven-day mailing cutoff.");
+      }
       const firstAvailable = firstShipDate || existingMailing?.scheduledDate || defaultDates[0];
       if (firstShipDate && (typeof firstShipDate !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(firstShipDate) || !Number.isFinite(Date.parse(firstShipDate)) || new Date(firstShipDate).toISOString().slice(0, 10) !== firstShipDate || isBirthdayPostcard || firstShipDate < orderDate || firstShipDate <= lastShipDate)) {
         throw new ImportError(400, "Choose a valid first mailing date on or after the order date and after any existing mailings.");

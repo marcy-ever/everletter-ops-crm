@@ -139,7 +139,7 @@ export function bootCrmApp(appState: AppState): BootedCrmApp {
     state.selectedSubscriberId = decodeURIComponent(subscriberHash[1]);
     state.subscriberProfileOpen = true;
   } else {
-    state.activeView = Object.hasOwn(VIEW_REGISTRY, hashView) ? hashView : "queue";
+    state.activeView = Object.hasOwn(VIEW_REGISTRY, hashView) ? hashView : "fulfillment";
   }
   state.reviewed = loadReviewedExceptions();
   state.statusOverrides = loadStatusOverrides();
@@ -203,7 +203,7 @@ export function bootCrmApp(appState: AppState): BootedCrmApp {
 
   document.querySelectorAll(".side-nav button").forEach((button) => {
     button.addEventListener("click", () => {
-      state.activeView = button.getAttribute("data-view") || "queue";
+      state.activeView = button.getAttribute("data-view") || "fulfillment";
       if (state.activeView === "subscribers") state.subscriberProfileOpen = false;
       window.location.hash = state.activeView;
       renderView(state, notifyViewChanged);

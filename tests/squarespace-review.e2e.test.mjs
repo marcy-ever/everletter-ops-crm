@@ -223,6 +223,13 @@ test("a renewal counts an existing mailing and creates only the missing letter o
   const existing = { id: "ORD-HISTORY::Ringo::13", appMailingId: "MAIL-EXISTING", subscriptionId: "PLAN-RENEWAL", recipientName: input.recipientName, letterNumber: 13, scheduledDate: "2026-12-15", status: "To Prepare", active: true, notes: "Already sent to printer" };
   await db.insert(mailings).values(existing);
   const order = { id: "sq-renewal", orderNumber: "9100", createdOn: "2026-12-10T12:00:00Z", customerName: input.customerName, customerEmail: input.email, shippingAddress: input.addressLine1, products: ["Ringo Monthly Subscription"], details: [], paymentState: "PAID", recipientName: input.recipientName, character: input.character, plan: input.plan, existing: false, warnings: [] };
+  const historical = { ...order, id: "sq-historical-renewal", orderNumber: "9090", createdOn: "2026-11-10T12:00:00Z" };
+  const historicalStage = await stage(new Request("http://localhost/api/squarespace-reviews", { method: "POST", body: JSON.stringify({ order: historical }) }));
+  const historicalReviewId = (await historicalStage.json()).reviewId;
+  const historicalPreview = await importReview(new Request("http://localhost/api/squarespace-reviews/import", { method: "POST", body: JSON.stringify({ reviewId: historicalReviewId, input, preview: true }) }));
+  assert.equal(historicalPreview.status, 409);
+  assert.match((await historicalPreview.json()).error, /already covers this payment window/);
+  assert.equal((await db.select().from(mailings)).length, 1);
   const staged = await stage(new Request("http://localhost/api/squarespace-reviews", { method: "POST", body: JSON.stringify({ order }) }));
   const { reviewId } = await staged.json();
   const request = (options) => new Request("http://localhost/api/squarespace-reviews/import", { method: "POST", body: JSON.stringify({ reviewId, input, ...options }) });
@@ -249,7 +256,7 @@ test("a renewal counts an existing mailing and creates only the missing letter o
   assert.equal(rows[0].notes, existing.notes);
   assert.equal((await db.select().from(subscriptions))[0].totalLettersExpected, 14);
   assert.equal((await db.select().from(orders)).length, 1);
-  assert.equal((await db.select().from(squarespaceOrderReviews))[0].status, "Imported");
+  assert.equal((await db.select().from(squarespaceOrderReviews).where(eq(squarespaceOrderReviews.id, reviewId)))[0].status, "Imported");
   const [credit] = await db.select().from(auditEvents).where(eq(auditEvents.kind, "squarespaceRenewalCredit"));
   assert.equal(credit.itemKey, existing.id);
   assert.equal(credit.newValue, "SQ-sq-renewal");
@@ -317,4 +324,22 @@ test("the birthday postcard uses its own selected option on a mixed order", { sk
     globalThis.fetch = originalFetch;
     if (originalKey === undefined) delete process.env.SQUARESPACE_API_KEY; else process.env.SQUARESPACE_API_KEY = originalKey;
   }
+});
+
+test("an existing Marley recipient stays Marley while a new Marley checkout is reviewed as Gazette", { skip }, async () => {
+  const { getDb } = await import("../db/index.ts");
+  const { mailings, squarespaceOrderReviews, subscribers, subscriptions } = await import("../db/schema/index.ts");
+  const { GET } = await import("../app/api/squarespace-reviews/route.ts");
+  const db = getDb();
+  await truncateAllTables(db);
+  await db.insert(subscribers).values({ id: "SUB-MARLEY", name: "Test Buyer", email: "marley-renewal@example.test" });
+  await db.insert(subscriptions).values({ id: "PLAN-MARLEY", subscriberId: "SUB-MARLEY", recipientName: "Test Recipient", character: "Marley", termType: "Month-to-month", totalLettersExpected: 2, status: "Active" });
+  await db.insert(mailings).values({ id: "MARLEY-1", appMailingId: "MAIL-MARLEY", subscriptionId: "PLAN-MARLEY", recipientName: "Test Recipient", letterNumber: 1, scheduledDate: "2026-12-01", status: "Mailed", active: true });
+  const base = { createdOn: "2026-12-11T12:00:00Z", customerName: "Test Buyer", shippingAddress: "1 Example St", products: ["Marley Monthly Subscription"], details: [], paymentState: "PAID", recipientName: "Test Recipient", character: "Marley", plan: "Month-to-month", existing: false, warnings: [] };
+  for (const [number, email] of [["9201", "marley-renewal@example.test"], ["9202", "new-gazette@example.test"]]) {
+    await db.insert(squarespaceOrderReviews).values({ squarespaceOrderId: number, orderNumber: number, snapshot: { ...base, id: number, orderNumber: number, customerEmail: email } });
+  }
+  const { reviews } = await (await GET()).json();
+  assert.equal(reviews.find(({ order }) => order.orderNumber === "9201").order.character, "Marley");
+  assert.equal(reviews.find(({ order }) => order.orderNumber === "9202").order.character, "Gazette");
 });

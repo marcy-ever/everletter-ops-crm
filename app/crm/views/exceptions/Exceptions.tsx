@@ -39,6 +39,7 @@ import { POSTCARD_SENDERS, withCheckoutMailingAddress, type SquarespaceImportInp
 
 export interface ExceptionsProps {
   rows: DatasetException[];
+  workflow?: "new-orders" | "decisions";
   onReview: (key: string) => void;
   onCustomerClick: (subscriberId: string) => void;
   photoReviews?: BatchPhotoReviewState | null;
@@ -50,25 +51,31 @@ export interface ExceptionsProps {
   today?: string;
 }
 
-export default function Exceptions({ rows, onReview, onCustomerClick, photoReviews = null, onConfirmPhotoReview = async () => {}, onDeletePhotoReview = async () => {}, squarespaceReviews = null, onImportSquarespaceReview = async () => {}, onIgnoreSquarespaceReview = async () => {}, today = "" }: ExceptionsProps) {
+export default function Exceptions({ rows, workflow, onReview, onCustomerClick, photoReviews = null, onConfirmPhotoReview = async () => {}, onDeletePhotoReview = async () => {}, squarespaceReviews = null, onImportSquarespaceReview = async () => {}, onIgnoreSquarespaceReview = async () => {}, today = "" }: ExceptionsProps) {
+  const newOrders = workflow === "new-orders";
+  const orderState = workflow && squarespaceReviews ? {
+    ...squarespaceReviews,
+    reviews: squarespaceReviews.reviews.filter(({ order }) => !order.existing && newOrders === (order.paymentState === "PAID" && !order.warnings.length && !order.renewalNeedsMatch)),
+  } : squarespaceReviews;
   return (
-    <section className="data-panel" aria-label="Exceptions">
+    <section className="data-panel" aria-label={newOrders ? "New Orders" : "Exceptions"}>
       <div className="panel-head">
         <div>
-          <h3>Needs Review</h3>
-          <p>High-risk problems must be checked before anything is mailed.</p>
+          <h3>{newOrders ? "New Orders" : workflow ? "Needs a Decision" : "Needs Review"}</h3>
+          <p>{newOrders ? "Review paid orders and preview the exact mailings before applying." : "High-risk problems must be checked before anything is mailed."}</p>
         </div>
-        <span className="panel-count">{rows.length} open</span>
+        <span className="panel-count">{newOrders ? orderState?.reviews.length ?? 0 : rows.length + (workflow ? orderState?.reviews.length ?? 0 : 0)} open</span>
       </div>
-      <BatchPhotoReviews state={photoReviews} onConfirm={onConfirmPhotoReview} onDelete={onDeletePhotoReview} today={today} />
-      <SquarespaceReviews state={squarespaceReviews} onImport={onImportSquarespaceReview} onIgnore={onIgnoreSquarespaceReview} onCustomerClick={onCustomerClick} />
-      <div className="exception-list">
+      {!newOrders && <BatchPhotoReviews state={photoReviews} onConfirm={onConfirmPhotoReview} onDelete={onDeletePhotoReview} today={today} />}
+      <SquarespaceReviews state={orderState} onImport={onImportSquarespaceReview} onIgnore={onIgnoreSquarespaceReview} onCustomerClick={onCustomerClick} />
+      {!newOrders && <div className="exception-list">
         {rows.length ? (
           rows.map((item) => <ExceptionRow item={item} onReview={onReview} onCustomerClick={onCustomerClick} key={exceptionReviewKey(item)} />)
         ) : (
           <div className="empty-state">Nothing matches this search. Nicely suspicious.</div>
         )}
-      </div>
+      </div>}
+      {newOrders && !orderState?.reviews.length && <p className="empty-state">{orderState?.loading ? "Loading orders…" : "No paid orders ready for review."}</p>}
     </section>
   );
 }
@@ -146,7 +153,7 @@ function SquarespaceReviews({ state, onImport, onIgnore, onCustomerClick }: { st
       <label>State<input name="addressState" defaultValue={order.addressState || ""} /></label>
       <label>ZIP<input name="postalCode" defaultValue={order.postalCode || ""} /></label>
       </fieldset>
-      <fieldset className="order-review-fields"><legend>Subscription</legend>
+      <fieldset className="order-review-fields"><legend>{order.renewalProgress ? "Paid renewal" : order.renewalNeedsMatch ? "Confirm subscription history" : "New order"}</legend>
       <label>Character<select name="character" defaultValue={order.character}>{["Marley", "Old Marley", "Gazette", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"].map((value) => <option key={value}>{value}</option>)}</select></label>
       <label>Plan<select name="plan" defaultValue={order.plan}>{["Month-to-month", "6-month", "12-month", "One-time"].map((value) => <option key={value}>{value}</option>)}</select></label>
       {order.plan === "Month-to-month" && order.renewalProgress && <label>Count an existing letter<input name="existingLetterNumber" type="number" min={1} step={1} /><small>Optional. Enter the latest scheduled letter if this renewal pays for it.</small></label>}

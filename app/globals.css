@@ -3125,3 +3125,95 @@ select:focus-visible {
   .topbar-intro { display: none; }
   .topbar-meta { top: 14px; right: 14px; }
 }
+
+/* Next Mailing uses the compact printer handoff layout. */
+.workspace:has(.next-mailing) > :is(.topbar, #metrics, #statusStrip) {
+  display: none;
+}
+
+.next-mailing {
+  --next-ink: #172c27;
+  --next-muted: #536a62;
+  --next-line: #dce7e2;
+  --next-accent: #164d3e;
+  width: 100%;
+  max-width: 1080px;
+  margin-inline: auto;
+  padding: clamp(16px, 3vw, 34px);
+  border: 1px solid var(--next-line);
+  background: #fff;
+  box-shadow: 0 12px 36px rgba(24, 53, 43, .05);
+}
+
+.next-mailing-overview > :is(.panel-head, .fulfillment-export-bar, .fulfillment-design-groups) {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin: 0 0 16px;
+}
+
+.next-mailing-overview > .panel-head {
+  justify-content: space-between;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.next-mailing-overview .panel-head h3 {
+  color: var(--next-ink);
+  font-size: clamp(26px, 4vw, 36px);
+}
+
+.next-mailing-overview :is(.panel-head p, td > span) { color: var(--next-muted); }
+.next-mailing-overview .panel-count { color: var(--next-accent); background: #e2f2e9; border: 0; }
+.next-mailing-overview .fulfillment-export-bar {
+  justify-content: space-between;
+  border-color: var(--next-line);
+  background: #f6faf8;
+}
+.next-mailing-overview .fulfillment-export-bar input[type="checkbox"] {
+  min-width: 0;
+  width: 1rem;
+  height: 1rem;
+  accent-color: var(--next-accent);
+}
+
+.next-mailing-overview .fulfillment-design-groups { border-color: var(--next-line); }
+.next-mailing-overview .fulfillment-design-groups button {
+  padding: 9px 13px;
+  border-color: var(--next-accent);
+  border-radius: 9px;
+  background: var(--next-accent);
+  color: #fff;
+}
+.next-mailing-overview .table-wrap {
+  margin: 0 0 16px;
+  border: 1px solid var(--next-line);
+  border-radius: 12px;
+}
+.next-mailing-overview th { background: #f2f6f4; color: var(--next-muted); }
+.next-mailing-overview :is(th, td) { padding: 12px 14px; border-color: var(--next-line); }
+.next-mailing-overview td > span { display: block; margin-top: 5px; }
+.next-mailing-status {
+  display: inline-block;
+  border-radius: 999px;
+  padding: 4px 9px;
+  color: var(--next-accent);
+  background: #e2f2e9;
+  font-size: .8rem;
+}
+.next-mailing-status[data-state="attention"] { color: #75460e; background: #fff1d7; }
+.next-mailing-status[data-state="exported"] { color: #395666; background: #e9f0f5; }
+.next-mailing :is(.next-mailing-controls, .next-mailing-overview > details) {
+  display: block;
+  margin: 10px 0 0;
+  padding: 10px 14px;
+  border: 1px solid var(--next-line);
+  border-radius: 12px;
+}
+.next-mailing summary { cursor: pointer; color: var(--next-ink); font-weight: 700; }
+.next-mailing :is(button, input, summary):focus-visible {
+  outline: 2px solid var(--next-accent);
+  outline-offset: 3px;
+}

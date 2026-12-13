@@ -162,7 +162,7 @@ function mailingMonthKey(mailing: { shipDate: string }): string {
 
 export function createCrmState(failureStore: SaveFailureStore, stalenessStore: StalenessStore): CrmStateStore {
   const state: CrmState = {
-    activeView: "queue",
+    activeView: "fulfillment",
     query: "",
     statusFilter: "Open",
     batchFilter: "next",

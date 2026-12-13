@@ -166,13 +166,20 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
       state.reviewed,
       state.componentOverrides,
       state.batchFilter,
-      state.query,
+      "",
       todayIso(new Date()),
       letterFolderUrl,
     );
+    const inHousePostcards = effectiveMailings(state.seed, state.statusOverrides)
+      .filter((mailing) => mailing.character === "Birthday Postcard" && mailing.activeState === "Active" && isOpenStatus(mailing.status) && (state.batchFilter === "next" || mailing.shipDate === data.batchDate))
+      .map((mailing) => ({ recipient: mailing.recipientName, date: mailing.shipDate, sender: postcardSenderFromNotes(mailing.notes) }));
     return (
       <PrinterFulfillmentContainer
+        key={data.batchDate}
         data={data}
+        query={state.query}
+        inHousePostcards={inHousePostcards}
+        next={state.batchFilter === "next"}
         onDownloadSubscriberSchedule={() => void downloadSubscriberScheduleWorkbook(state.seed!, state.statusOverrides)}
         onOpenEnvelopeBatch={openFulfillmentEnvelopeBatch}
       />
@@ -213,6 +220,9 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
       ? computeSyncPreview(state.seed, state.syncSubscriberId, state.syncSubscriptionId, state.syncPlan, state.syncOrderDate)
       : undefined;
     return (
+      <>
+      {REACT_VIEWS.exceptions()}
+      <details className="data-panel"><summary>Squarespace sync and order history</summary>
       <Sync
         data={data}
         onSubscriberChange={(subscriberId) => {
@@ -249,6 +259,8 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
           render(state, notifyViewChanged);
         }}
       />
+      </details>
+      </>
     );
   },
   // The first migrated view that writes to the server, and the first
@@ -300,6 +312,7 @@ const REACT_VIEWS: Record<string, () => ReactNode> = {
     return (
       <Exceptions
         rows={rows}
+        workflow={state.activeView === "sync" ? "new-orders" : "decisions"}
         today={todayIso(new Date())}
         squarespaceReviews={state.squarespaceOrderReviews}
         onImportSquarespaceReview={async (reviewId, input, options) => {

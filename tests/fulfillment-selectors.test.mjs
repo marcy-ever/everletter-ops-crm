@@ -153,3 +153,11 @@ test("master subscriber schedule replaces the manual L1-L24 tracking grid", () =
   assert.equal(row.L2, "2026-05-15");
   assert.equal(row.L24, "");
 });
+
+test("an earlier in-house postcard cannot replace the January 1 printer batch", () => {
+  const postcard = mailing({ mailingId: "POSTCARD", character: "Birthday Postcard", shipDate: "2026-12-22" });
+  const january = mailing({ mailingId: "JANUARY", character: "Marley", letterNumber: "5", shipDate: "2027-01-01" });
+  const data = computeFulfillmentData(dataset([postcard, january]), {}, new Set(), {}, "next", "", "2026-12-16", () => "https://drive.test/letter");
+  assert.equal(data.batchDate, "2027-01-01");
+  assert.deepEqual(printerDesignGroups(data, {}, "Main").flatMap((group) => group.rows.map((row) => row.mailing.mailingId)), ["JANUARY"]);
+});

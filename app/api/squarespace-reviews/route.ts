@@ -3,6 +3,7 @@ import { auth } from "@/auth";
 import { getDb } from "@/db";
 import { auditEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } from "@/db/schema";
 import { normalizeNorthPolePreviewOrder, withPostcardSchedule, type SquarespacePreviewOrder } from "@/lib/domain/squarespace-preview";
+import { batchDatesForOrder } from "@/lib/domain/batch-dates";
 import { everletterTodayIso } from "@/lib/domain/mailing-rules";
 import { normalizeCharacter, renewalCharacterKeys } from "@/lib/domain/characters";
 
@@ -21,7 +22,7 @@ export async function GET() {
   const history = subscriberIds.length ? await db.select({
     subscriberId: subscriptions.subscriberId, subscriptionId: subscriptions.id,
     recipient: subscriptions.recipientName, character: subscriptions.character,
-    letter: mailings.letterNumber, status: mailings.status,
+    letter: mailings.letterNumber, status: mailings.status, scheduledDate: mailings.scheduledDate,
   }).from(subscriptions).leftJoin(mailings, eq(mailings.subscriptionId, subscriptions.id))
     .where(inArray(subscriptions.subscriberId, subscriberIds)) : [];
   const historyBySubscriber = Map.groupBy(history, (entry) => entry.subscriberId);
@@ -53,7 +54,11 @@ export async function GET() {
     const lastScheduledLetter = Math.max(0, ...matches.map((entry) => entry.letter ?? 0));
     const lastMailedLetter = Math.max(0, ...matches.filter((entry) => entry.status === "Mailed").map((entry) => entry.letter ?? 0));
     const renewalProgress = matchedOnce && lastScheduledLetter ? { lastScheduledLetter, lastMailedLetter: lastMailedLetter || null } : undefined;
-    return { ...row, order: { ...order, existing, subscriberId, renewalProgress, renewalNeedsMatch: monthly && byEmail.has(email) && !renewalProgress } };
+    const orderDate = order.createdOn.slice(0, 10);
+    const lastShipDate = matches.reduce((latest, entry) => (entry.scheduledDate ?? "") > latest ? entry.scheduledDate! : latest, "");
+    const historical = matchedOnce && /^\d{4}-\d{2}-\d{2}$/.test(orderDate) && Number.isFinite(Date.parse(orderDate)) && lastShipDate >= batchDatesForOrder(orderDate, 2)[1];
+    const warnings = historical ? [...order.warnings, "Mailing history already covers this payment window. Check which letters it paid for."] : order.warnings;
+    return { ...row, order: { ...order, warnings, existing, subscriberId, renewalProgress, renewalNeedsMatch: monthly && byEmail.has(email) && !renewalProgress } };
   }) });
 }
 

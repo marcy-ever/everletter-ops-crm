@@ -17,15 +17,19 @@ import {
 
 export interface PrinterFulfillmentContainerProps {
   data: FulfillmentData;
+  query: string;
+  inHousePostcards: Array<{ recipient: string; date: string; sender: string }>;
+  next: boolean;
   onDownloadSubscriberSchedule: () => void;
   onOpenEnvelopeBatch: (batch: EnvelopeBatch) => void;
 }
 
-export default function PrinterFulfillmentContainer({ data, onDownloadSubscriberSchedule, onOpenEnvelopeBatch }: PrinterFulfillmentContainerProps) {
+export default function PrinterFulfillmentContainer({ data, query, inHousePostcards, next, onDownloadSubscriberSchedule, onOpenEnvelopeBatch }: PrinterFulfillmentContainerProps) {
   const [controls, setControls] = useState<Record<string, FulfillmentControl>>({});
   const [history, setHistory] = useState<FulfillmentExportHistory[]>([]);
   const [message, setMessage] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(Boolean(data.batchDate));
+  const [controlsLoaded, setControlsLoaded] = useState(false);
 
   async function refresh() {
     if (!data.batchDate) return;
@@ -34,8 +38,12 @@ export default function PrinterFulfillmentContainer({ data, onDownloadSubscriber
       const loaded = await loadFulfillmentState(data.batchDate);
       setControls(loaded.controls);
       setHistory(loaded.history);
+      setControlsLoaded(true);
       setMessage("");
-    } catch (error) { setMessage(error instanceof Error ? error.message : "Could not load fulfillment controls."); }
+    } catch (error) {
+      setControlsLoaded(false);
+      setMessage(error instanceof Error ? error.message : "Could not load fulfillment controls.");
+    }
     finally { setLoading(false); }
   }
 
@@ -47,6 +55,7 @@ export default function PrinterFulfillmentContainer({ data, onDownloadSubscriber
         if (cancelled) return;
         setControls(loaded.controls);
         setHistory(loaded.history);
+        setControlsLoaded(true);
         setMessage("");
       })
       .catch((error: unknown) => {
@@ -68,6 +77,7 @@ export default function PrinterFulfillmentContainer({ data, onDownloadSubscriber
   }
 
   async function exportGroup(group: PrinterDesignGroup, batchName: string) {
+    if (!controlsLoaded || loading) return;
     const previous = history.filter((item) => item.designGroup === group.designGroup && item.exportKind === group.exportKind);
     if (previous.length && !window.confirm(`${group.designGroup} was already exported ${previous.length} time${previous.length === 1 ? "" : "s"}. Re-export it?`)) return;
     const snapshot = group.rows.map((row, index) => ({ mailingId: row.mailing.mailingId, sourceRow: row.mailing.sourceRow, page: index + 1, ...printerAddressRows({ ...group, rows: [row] })[0] }));
@@ -92,6 +102,7 @@ export default function PrinterFulfillmentContainer({ data, onDownloadSubscriber
   return <PrinterFulfillment
     key={data.batchDate}
     data={data}
+    overview={{ query, inHousePostcards, next, controlsLoaded }}
     controls={controls}
     history={history}
     loading={loading}

@@ -5,6 +5,7 @@ import {
   exceptionsForMailing,
   giftMessageFromNotes,
   packetRows,
+  nextPrinterBatchDate,
   renewalCardDue,
   selectedBatchDate,
   type EffectiveMailing,
@@ -246,7 +247,7 @@ export function computeFulfillmentData(
   letterFolderUrl: (mailing: EffectiveMailing) => string,
 ): FulfillmentData {
   const mailings = effectiveMailings(seed, statusOverrides);
-  const batchDate = selectedBatchDate(batchFilter, mailings, today);
+  const batchDate = batchFilter === "next" ? nextPrinterBatchDate(mailings, today) : selectedBatchDate(batchFilter, mailings, today);
   const candidates = packetRows(mailings, batchDate, "all", query)
     .filter((mailing) => mailing.character !== "Birthday Postcard");
   const recipients = new Map(seed.recipients.map((recipient) => [recipient.recipientId, recipient]));
@@ -263,6 +264,7 @@ export function computeFulfillmentData(
         ...highIssues.map((exception) => exception.reason),
         componentStatus(mailing, "payment", seed, reviewed, componentOverrides) !== "Active" ? "Payment is not active" : "",
         componentStatus(mailing, "qa", seed, reviewed, componentOverrides) === "Problem" ? "QA is marked Problem" : "",
+        !recipients.get(mailing.recipientId)?.address?.trim() ? "Mailing address is missing" : "",
         !mailing.shipDate ? "Mailing date is missing" : "",
         !folderUrl ? "Letter file is not attached/confirmed" : "",
         !assemblyRule ? "Printer assembly instructions are not confirmed" : "",
@@ -333,6 +335,7 @@ export function controlledFulfillmentRows(data: FulfillmentData, controls: Recor
     const control = fulfillmentControlForRow(row, controls);
     const exportStopReasons = row.stopReasons.filter((reason) => reason !== "Payment is not active" || !control.paymentCleared);
     if (control.owner !== "Printer") exportStopReasons.push(`Fulfillment owner is ${control.owner}`);
+    if (control.fulfillmentStatus === "Hold") exportStopReasons.push("Mailing is on hold");
     if (control.excludeFromPrinter) exportStopReasons.push("Excluded from printer export");
     if (!control.paymentCleared) exportStopReasons.push("Payment has not cleared");
     if (!control.mailingEligible) exportStopReasons.push("Mailing is not eligible");

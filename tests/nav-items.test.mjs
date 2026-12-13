@@ -24,12 +24,12 @@ import { VIEW_REGISTRY } from "../app/crm/shell/view-registry.ts";
 // that requested this step) - see this step's PR description for the
 // simulation. It matches this list exactly.
 const EXPECTED_ORDER = [
-  "queue",
   "fulfillment",
+  "sync",
   "exceptions",
+  "queue",
   "subscribers",
   "import",
-  "sync",
   "marketing",
 ];
 

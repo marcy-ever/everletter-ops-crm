@@ -25,3 +25,34 @@ test("Mailing Fulfillment shows design exports and every operational control", (
   assert.match(html, /QC/);
   assert.match(html, /Download Combined Production List/);
 });
+
+test("January 1 home shows the reconciled printer count, holds, and in-house work separately", () => {
+  const fulfillment = data();
+  const [example] = fulfillment.readyRows;
+  const date = "2027-01-01";
+  const row = (id, recipientName) => ({
+    ...example, jobId: id, cycleId: date,
+    mailing: { ...example.mailing, mailingId: id, recipientName, shipDate: date },
+  });
+  fulfillment.batchDate = date;
+  fulfillment.printerDueDate = "2026-12-25";
+  fulfillment.readyRows = [row("MAIN", "January Printer"), row("HOLD", "Needs Payment"), row("ASHLEY", "Prepacked")];
+  fulfillment.heldRows = [];
+  const defaults = { excludeFromPrinter: false, paymentCleared: true, mailingEligible: true, lateAddendumStatus: "Main", fulfillmentStatus: "Pending", qcInitials: "", exportedDate: "", batchName: "" };
+  const controls = {
+    "HOLD::2": { ...defaults, owner: "Hold", paymentCleared: false },
+    "ASHLEY::2": { ...defaults, owner: "Ashley / Prepacked" },
+  };
+  const mainGroups = printerDesignGroups(fulfillment, controls, "Main");
+  assert.deepEqual(mainGroups.flatMap((group) => group.rows.map((item) => item.mailing.mailingId)), ["MAIN"]);
+  const html = renderToStaticMarkup(React.createElement(PrinterFulfillment, {
+    data: fulfillment, controls, history: [], loading: false, message: "", mainGroups, lateGroups: [],
+    overview: { query: "", next: true, controlsLoaded: true, inHousePostcards: [{ recipient: "Birthday Recipient", date, sender: "Oliver" }] },
+    onControlChange() {}, onExportGroup() {}, onDownloadProductionList() {}, onDownloadSubscriberSchedule() {}, onOpenEnvelopeBatch() {},
+  }));
+  assert.match(html, /Next Mailing · Jan 1, 2027/);
+  assert.match(html, /1 printer envelopes/);
+  assert.match(html, /1 need attention/);
+  assert.match(html, /In-house mailings \(2\)/);
+  assert.match(html, /Birthday postcard from Oliver/);
+});

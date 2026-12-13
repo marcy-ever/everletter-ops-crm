@@ -37,7 +37,7 @@
 import { isOpenStatus, MAILING_STATUSES, todayIso } from "@/lib/domain/mailing-rules";
 import { formatDate } from "@/lib/domain/format";
 import { escapeHtml, number } from "../format";
-import { activeExceptions, availableBatchDates, effectiveMailings, nextBatchDate, pastBatchDates } from "@/lib/client/selectors";
+import { activeExceptions, availableBatchDates, effectiveMailings, nextBatchDate, nextPrinterBatchDate, pastBatchDates } from "@/lib/client/selectors";
 import { upcomingBatchDates } from "@/lib/domain/batch-dates";
 import type { CrmState } from "@/lib/client/crm-state";
 import { VIEW_REGISTRY } from "./view-registry";
@@ -79,7 +79,7 @@ export function renderBatchFilter(state: CrmState): void {
   const today = todayIso(new Date());
   const mailings = effectiveMailings(state.seed!, state.statusOverrides);
   const dates = Array.from(new Set([...upcomingBatchDates(today), ...availableBatchDates(mailings, today)])).sort();
-  const nextDate = nextBatchDate(mailings, today);
+  const nextDate = state.activeView === "fulfillment" ? nextPrinterBatchDate(mailings, today) : nextBatchDate(mailings, today);
   const pastDates = pastBatchDates(mailings, today);
   const selectedPastDate = pastDates.includes(state.batchFilter) ? state.batchFilter : "";
   const options = [

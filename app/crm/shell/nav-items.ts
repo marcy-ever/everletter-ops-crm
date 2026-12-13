@@ -27,11 +27,11 @@ export interface NavItem {
 }
 
 export const NAV_ITEMS: NavItem[] = [
-  { id: "queue", badge: "Q", label: "Production Queue" },
-  { id: "fulfillment", badge: "F", label: "Mailing Fulfillment" },
-  { id: "exceptions", badge: "!", label: "Needs Review" },
+  { id: "fulfillment", badge: "F", label: "Next Mailing" },
+  { id: "sync", badge: "Y", label: "New Orders" },
+  { id: "exceptions", badge: "!", label: "Needs a Decision" },
+  { id: "queue", badge: "Q", label: "Mailing History" },
   { id: "subscribers", badge: "S", label: "Subscribers" },
   { id: "import", badge: "U", label: "Import Sheet" },
-  { id: "sync", badge: "Y", label: "Squarespace Orders" },
   { id: "marketing", badge: "M", label: "Marketing Addresses" },
 ];

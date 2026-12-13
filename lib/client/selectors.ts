@@ -216,6 +216,10 @@ export function nextBatchDate(mailings: EffectiveMailing[], today: string): stri
   return upcoming || dates[0] || "";
 }
 
+export function nextPrinterBatchDate(mailings: EffectiveMailing[], today: string): string {
+  return nextBatchDate(mailings.filter((mailing) => mailing.character !== "Birthday Postcard"), today);
+}
+
 export function selectedBatchDate(batchFilter: string, mailings: EffectiveMailing[], today: string): string {
   if (batchFilter === "next") return nextBatchDate(mailings, today);
   if (batchFilter === "all") return "";
