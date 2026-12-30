@@ -16,4 +16,22 @@ const repeatedChecks = setInterval(checkSquarespace, FIVE_MINUTES);
 firstCheck.unref();
 repeatedChecks.unref();
 
+if (process.env.SMARTSHEET_SYNC_ENABLED === "true") {
+  let running = false;
+  async function syncSmartsheet() {
+    if (running) return;
+    running = true;
+    try {
+      const { runSmartsheetSchedule } = await import("./lib/server/smartsheet-schedule-worker");
+      await runSmartsheetSchedule();
+    } catch {
+      console.error("Scheduled Smartsheet sync unavailable. Check its connection and database access.");
+    } finally {
+      running = false;
+    }
+  }
+  setTimeout(syncSmartsheet, 45_000).unref();
+  setInterval(syncSmartsheet, FIVE_MINUTES).unref();
+}
+
 export {};

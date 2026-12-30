@@ -211,7 +211,7 @@ test("an already-staged legacy North Pole review is repaired safely without impo
 
 test("a renewal counts an existing mailing and creates only the missing letter on concurrent confirmation", { skip }, async () => {
   const { getDb } = await import("../db/index.ts");
-  const { auditEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } = await import("../db/schema/index.ts");
+  const { auditEvents, fulfillmentExports, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } = await import("../db/schema/index.ts");
   const { POST: stage } = await import("../app/api/squarespace-reviews/route.ts");
   const { POST: importReview } = await import("../app/api/squarespace-reviews/import/route.ts");
   const db = getDb();
@@ -245,6 +245,12 @@ test("a renewal counts an existing mailing and creates only the missing letter o
   assert.equal((await db.select().from(mailings)).length, 1);
   assert.equal((await importReview(request({ existingLetterNumber: 13 }))).status, 409);
   const confirm = () => importReview(request({ existingLetterNumber: 13, expected: preview.confirmation }));
+  const [archive] = await db.insert(fulfillmentExports).values({ batchDate: "2027-01-01", batchName: "Synthetic handoff", exportKind: "Main", designGroup: "Ringo_A7", rowCount: 1, snapshot: [] }).returning();
+  const blocked = await confirm();
+  assert.equal(blocked.status, 409);
+  assert.match((await blocked.json()).error, /main printer export already exists/);
+  assert.equal((await db.select().from(mailings)).length, 1);
+  await db.delete(fulfillmentExports).where(eq(fulfillmentExports.id, archive.id));
   const attempts = await Promise.all([confirm(), confirm()]);
   assert.deepEqual(attempts.map((response) => response.status).sort(), [200, 409]);
   assert.equal((await confirm()).status, 409);
@@ -342,4 +348,107 @@ test("an existing Marley recipient stays Marley while a new Marley checkout is r
   const { reviews } = await (await GET()).json();
   assert.equal(reviews.find(({ order }) => order.orderNumber === "9201").order.character, "Marley");
   assert.equal(reviews.find(({ order }) => order.orderNumber === "9202").order.character, "Gazette");
+});
+
+test("four late-December notices stage once and preserve the closed January 1 batch", { skip }, async () => {
+  const { getDb } = await import("../db/index.ts");
+  const { fulfillmentExports, integrationSyncState, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } = await import("../db/schema/index.ts");
+  const { POST: sync } = await import("../app/api/squarespace-sync/route.ts");
+  const { POST: review } = await import("../app/api/squarespace-reviews/import/route.ts");
+  const db = getDb();
+  await truncateAllTables(db);
+  await db.insert(integrationSyncState).values({ provider: "squarespace_orders", baselineOrderCreatedAt: new Date("2026-12-20T00:00:00Z") });
+  const archived = { batchDate: "2027-01-01", batchName: "Synthetic closed batch", exportKind: "Main", designGroup: "Legends_A7", rowCount: 1, snapshot: [{ letter: 8 }] };
+
+  const cases = [
+    { id: "gift", number: "9101", series: "Ringo", term: "6-month", ordered: "2026-12-25", letter: 0 },
+    { id: "renew-a", number: "9102", series: "Harper", term: "Month-to-month", ordered: "2026-12-28", letter: 12 },
+    { id: "renew-b", number: "9103", series: "Ringo", term: "Month-to-month", ordered: "2026-12-28", letter: 12 },
+    { id: "renew-c", number: "9104", series: "Legends", term: "Month-to-month", ordered: "2026-12-29", letter: 8 },
+  ];
+  for (const item of cases.filter(({ letter }) => letter)) {
+    const { id, series, term, letter } = item;
+    await db.insert(subscribers).values({ id, email: id + "@example.test", name: "Synthetic Buyer" });
+    await db.insert(subscriptions).values({ id, subscriberId: id, character: series, termType: term, status: "Active", totalLettersExpected: letter, recipientName: "Synthetic Recipient" });
+    await db.insert(mailings).values({ id, appMailingId: id, subscriptionId: id, recipientName: "Synthetic Recipient", active: true, status: "To Prepare", letterNumber: letter, scheduledDate: letter === 8 ? "2027-01-01" : "2026-12-15" });
+  }
+  const result = cases.map(({ id, number, series, term, ordered }) => ({
+    id, orderNumber: number, createdOn: ordered + "T12:00:00Z", customerEmail: id + "@example.test", paymentState: "PAID", fulfillmentStatus: "PENDING",
+    shippingAddress: { firstName: "Synthetic", lastName: "Buyer", address1: "1 Example St", city: "Denver", state: "CO", postalCode: "80202" },
+    lineItems: [{ productName: series + " " + term, variantOptions: [{ optionName: "Character", value: series }, { optionName: "Plan", value: term }], customizations: [{ label: "Recipient Name", value: "Synthetic Recipient" }] }],
+  }));
+  const originalFetch = globalThis.fetch;
+  const originalKey = process.env.SQUARESPACE_API_KEY;
+  process.env.SQUARESPACE_API_KEY = "synthetic";
+  globalThis.fetch = async () => Response.json({ result });
+  try {
+    assert.equal((await (await sync()).json()).staged, 4);
+    assert.equal((await (await sync()).json()).staged, 0);
+  } finally {
+    globalThis.fetch = originalFetch;
+    if (originalKey === undefined) delete process.env.SQUARESPACE_API_KEY; else process.env.SQUARESPACE_API_KEY = originalKey;
+  }
+  const staged = await db.select().from(squarespaceOrderReviews);
+  assert.equal(staged.length, 4);
+  assert.ok(staged.every((row) => row.status === "Pending"));
+  const gift = staged.find((row) => row.orderNumber === "9101");
+  const input = { email: "gift@example.test", customerName: "Synthetic Buyer", recipientName: "Synthetic Recipient", addressLine1: "1 Example St", addressLine2: "", city: "Denver", addressState: "CO", postalCode: "80202", character: "Ringo", plan: "6-month" };
+  const request = (options) => review(new Request("http://localhost/api/squarespace-reviews/import", {
+    method: "POST", body: JSON.stringify({ reviewId: gift.id, input, ...options }),
+  }));
+  const stale = await (await request({ preview: true })).json();
+  assert.equal(stale.dates[0], "2027-01-01");
+  const [archive] = await db.insert(fulfillmentExports).values(archived).returning();
+  assert.equal((await request({ preview: true })).status, 409);
+  assert.equal((await request({ expected: stale.confirmation })).status, 409);
+  assert.equal((await request({ firstShipDate: "2027-01-01" })).status, 409);
+  const response = await request({ preview: true, firstShipDate: "2027-01-15" });
+  assert.equal(response.status, 200);
+  const plan = await response.json();
+  assert.equal(plan.subscriptionId, null);
+  assert.equal(plan.firstLetter, 1);
+  assert.deepEqual(plan.dates, ["2027-01-15", "2027-02-01", "2027-02-15", "2027-03-01", "2027-03-15", "2027-04-01", "2027-04-15", "2027-05-01", "2027-05-15", "2027-06-01", "2027-06-15", "2027-07-01"]);
+  assert.equal((await db.select().from(mailings)).length, 3);
+  assert.equal((await db.select().from(orders)).length, 0);
+  assert.deepEqual((await db.select().from(fulfillmentExports).where(eq(fulfillmentExports.id, archive.id)))[0], archive);
+  assert.equal((await request({ firstShipDate: "2027-01-15", expected: plan.confirmation })).status, 200);
+  const { runSmartsheetPilot } = await import("../lib/server/smartsheet-schedule-worker.ts");
+  const columns = ["Order ID", "Original Order date", "Customer Name and Address", "Character", "Letter Number", "Ship Date", "Subscription", "Status", "Active?", "Email"]
+    .map((title, index) => ({ id: index + 1, title }));
+  const makeRow = (values) => ({ cells: values.map((value, index) => ({ columnId: index + 1, value })) });
+  const saved = [
+    makeRow(["09101", "", "Synthetic Recipient\n1 Example St", "Ringo", 1, "2027-01-15"]),
+    makeRow(["9102", "", "Unrelated Recipient", "Harper", 1, "2027-01-01"]),
+  ];
+  const config = { SMARTSHEET_SYNC_ENABLED: "false", SMARTSHEET_API_TOKEN: "synthetic", SMARTSHEET_SCHEDULE_ID: "123" };
+  const previous = Object.fromEntries(Object.keys(config).map((key) => [key, process.env[key]]));
+  let writes = 0;
+  Object.assign(process.env, config);
+  globalThis.fetch = async (url, options) => {
+    assert.match(String(url), /^https:\/\/api\.smartsheet\.com\/2\.0\/sheets\/123\b/);
+    if (options.method === "POST") {
+      writes += 1;
+      const pending = JSON.parse(options.body);
+      assert.equal(pending.length, 11);
+      assert.ok(pending.every(({ cells }) => cells[0].value === "9101"));
+      saved.push(...pending);
+      return Response.json({});
+    }
+    return Response.json({ columns, rows: saved, totalRowCount: saved.length });
+  };
+  try {
+    await assert.rejects(runSmartsheetPilot("9101", "2027-01-01", true), /approved standard mailing schedule/);
+    assert.deepEqual(await runSmartsheetPilot("09101", "2027-01-15", false), { existing: 1, missing: 11 });
+    assert.equal(writes, 0);
+    assert.deepEqual(await runSmartsheetPilot("9101", "2027-01-15", true), { existing: 1, missing: 11 });
+    assert.deepEqual(await runSmartsheetPilot("9101", "2027-01-15", true), { existing: 12, missing: 0 });
+    assert.equal(writes, 1);
+    assert.equal(saved.length, 13);
+  } finally {
+    globalThis.fetch = originalFetch;
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });

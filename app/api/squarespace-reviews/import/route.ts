@@ -1,7 +1,7 @@
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, inArray, ne, sql } from "drizzle-orm";
 import { auth } from "@/auth";
 import { getDb } from "@/db";
-import { auditEvents, ingestionEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } from "@/db/schema";
+import { auditEvents, fulfillmentExports, ingestionEvents, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } from "@/db/schema";
 import { batchDatesForOrder, upcomingBatchDates } from "@/lib/domain/batch-dates";
 import { buildMailingId, buildRecipientId, buildSubscriberId, buildSubscriptionId } from "@/lib/domain/ids";
 import { plannedLetterCountForOrder } from "@/lib/domain/plans";
@@ -101,6 +101,12 @@ export async function POST(request: Request) {
         : subscription
         ? upcomingBatchDates(firstAvailable > lastShipDate ? firstAvailable : lastShipDate).filter((date) => date > lastShipDate).slice(0, count)
         : defaultDates;
+      if (!isBirthdayPostcard && dates.length) {
+        const [released] = await tx.select({ batchDate: fulfillmentExports.batchDate }).from(fulfillmentExports)
+          .where(and(inArray(fulfillmentExports.batchDate, dates), eq(fulfillmentExports.exportKind, "Main"),
+            ne(fulfillmentExports.designGroup, "COMBINED_PRODUCTION_LIST"))).limit(1);
+        if (released) throw new ImportError(409, "A main printer export already exists for " + released.batchDate + ". Review the handoff before adding this order.");
+      }
       const plan = { subscriptionId: subscription?.id ?? null, recipientName: input.recipientName.trim(), character: mailingCharacter, firstLetter, dates, existingMailing, ...(isBirthdayPostcard ? { birthdayDate, postcardMailDate, postcardSender } : {}) };
       const confirmation = JSON.stringify(plan);
       if (preview) return { ...plan, confirmation };
@@ -135,6 +141,9 @@ export async function POST(request: Request) {
       await tx.update(squarespaceOrderReviews).set({ status: "Imported", reviewedAt: new Date() }).where(eq(squarespaceOrderReviews.id, review.id));
       await tx.insert(ingestionEvents).values({ source: "squarespace_sync", rawPayload: { order: remote, corrections: { ...input, ...(isBirthdayPostcard ? { birthdayDate, postcardMailDate, postcardSender } : {}) }, existingMailing }, status: "success", summary: `Imported Squarespace order ${remote.orderNumber}: ${count} mailing(s)` });
       await tx.insert(auditEvents).values({ actorEmail, kind: "squarespaceImport", itemKey: remote.id, previousValue: "Pending review", newValue: `${subscriber.id}; ${subscription.id}; ${count} mailing(s)` });
+      if (process.env.SMARTSHEET_SYNC_ENABLED === "true" && !isBirthdayPostcard && !isNorthPole) {
+        await tx.insert(ingestionEvents).values({ source: "smartsheet_schedule", status: "pending", rawPayload: { orderId }, summary: "Awaiting Smartsheet verification" });
+      }
       return { subscriberId: subscriber.id, mailingCount: count };
     });
     return Response.json({ ok: true, ...result });

@@ -63,6 +63,12 @@ RUN mkdir -p /data/mailing-proofs && chown -R nextjs:nodejs /data/mailing-proofs
 COPY devops/migrate ./devops/migrate
 RUN cd devops/migrate && npm ci --omit=dev
 COPY --from=builder /app/drizzle ./drizzle
+# Keep the supervised command private to the container and reuse the migration dependencies.
+COPY db/index.ts ./devops/migrate/db/
+COPY db/schema ./devops/migrate/db/schema
+COPY lib/domain/smartsheet-schedule.ts ./devops/migrate/lib/domain/
+COPY lib/server/smartsheet-schedule-worker.ts ./devops/migrate/lib/server/
+COPY devops/sync-smartsheet-schedule.mjs ./devops/migrate/devops/
 
 USER nextjs
 EXPOSE 3000

@@ -9,7 +9,7 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "test": "pnpm test:fulfillment && pnpm test:unit && pnpm test:photo-matching && pnpm test:e2e && pnpm test:batch-photo-review",
+    "test": "pnpm test:fulfillment && pnpm test:unit && pnpm test:photo-matching && pnpm test:e2e && pnpm test:batch-photo-review && pnpm test:smartsheet",
     "test:fulfillment": "node --experimental-strip-types --experimental-loader=./tests/ts-extensionless-loader.mjs --test tests/fulfillment-selectors.test.mjs",
     "test:photo-matching": "node --experimental-strip-types --experimental-loader=./tests/ts-extensionless-loader.mjs --test tests/photo-name-matching.test.mjs",
     "test:batch-photo-review": "node --experimental-strip-types --experimental-loader=./tests/ts-extensionless-loader.mjs --test --test-concurrency=1 tests/batch-photo-review.e2e.test.mjs tests/squarespace-review.e2e.test.mjs",
@@ -22,6 +22,8 @@
     "docker:up": "bash devops/devops.sh up",
     "docker:up:full": "bash devops/devops.sh up-full",
     "docker:down": "bash devops/devops.sh down",
+    "test:smartsheet": "node --experimental-strip-types --test tests/smartsheet-schedule.test.mjs",
+    "sync:smartsheet": "node --experimental-strip-types devops/sync-smartsheet-schedule.mjs",
     "restore:import": "node --experimental-strip-types --experimental-loader=./tests/ts-extensionless-loader.mjs devops/restore-ingestion-event.mjs"
   },
   "dependencies": {

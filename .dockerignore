@@ -6,6 +6,7 @@ node_modules
 .env.*
 devops
 !devops/migrate
+!devops/sync-smartsheet-schedule.mjs
 devops/migrate/node_modules
 tests
 *.log
