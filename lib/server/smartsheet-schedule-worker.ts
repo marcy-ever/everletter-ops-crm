@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { and, asc, eq, inArray, ne, sql } from "drizzle-orm";
 import { getDb } from "../../db/index";
 import { fulfillmentExports, ingestionEvents, mailings, orders, subscribers, subscriptions } from "../../db/schema/index";
@@ -56,10 +57,10 @@ async function orderSchedule(tx: Transaction, orderId: string) {
   }));
 }
 
-export async function runSmartsheetPilot(orderNumber: string, firstDate: string, execute: boolean) {
+export async function runSmartsheetPilot(orderNumber: string, firstDate: string, execute: boolean, web?: { confirmation?: string }) {
   if (process.env.SMARTSHEET_SYNC_ENABLED !== "false") throw new Error("Set scheduled Smartsheet sync to false before running a pilot.");
   if (!/^\d+$/.test(orderNumber) || !/^\d{4}-\d{2}-(01|15)$/.test(firstDate)) throw new Error("Provide the exact numeric order and approved first batch date.");
-  const schedule = smartsheetSchedule(process.env.SMARTSHEET_API_TOKEN ?? "", process.env.SMARTSHEET_SCHEDULE_ID ?? "");
+  const schedule = smartsheetSchedule(process.env.SMARTSHEET_API_TOKEN ?? "", process.env.SMARTSHEET_SCHEDULE_ID ?? "", web ? "Everletter Mailing Schedule" : undefined);
   return getDb().transaction(async (tx) => {
     await tx.execute(sql.raw("select pg_advisory_xact_lock(hashtext('everletter-smartsheet-schedule'))"));
     const matches = await tx.select({ id: orders.id }).from(orders)
@@ -70,6 +71,10 @@ export async function runSmartsheetPilot(orderNumber: string, firstDate: string,
     if (rows[0].shipDate !== firstDate || rows.some((row) => ["Birthday Postcard", "North Pole"].includes(row.character))) {
       throw new Error("The saved order does not match the approved standard mailing schedule.");
     }
+    if (rows.some((row) => row.shipDate === "2027-01-01")) throw new Error("The January 1 printer packet is frozen.");
+    const previewRows = rows.map(({ character, letter, shipDate }) => ({ character, letter, shipDate }));
+    const confirmation = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+    if (web && execute && web.confirmation !== confirmation) throw new Error("Preview the current order before syncing.");
     const expectedLetters = new Set(rows.map((row) => row.letter));
     async function readOrder() {
       const sheetRows = await schedule.read();
@@ -92,6 +97,6 @@ export async function runSmartsheetPilot(orderNumber: string, firstDate: string,
       const updated = await tx.update(ingestionEvents).set({ status: "success", summary: "Smartsheet rows verified" }).where(event).returning({ id: ingestionEvents.id });
       if (!updated.length) await tx.insert(ingestionEvents).values({ source: "smartsheet_schedule", status: "success", rawPayload: { orderId }, summary: "Smartsheet rows verified" });
     }
-    return result;
+    return web ? { ...result, rows: previewRows, confirmation } : result;
   });
 }

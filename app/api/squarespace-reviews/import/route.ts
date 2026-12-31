@@ -101,6 +101,7 @@ export async function POST(request: Request) {
         : subscription
         ? upcomingBatchDates(firstAvailable > lastShipDate ? firstAvailable : lastShipDate).filter((date) => date > lastShipDate).slice(0, count)
         : defaultDates;
+      if (!isBirthdayPostcard && dates.includes("2027-01-01")) throw new ImportError(409, "The January 1 printer packet is frozen.");
       if (!isBirthdayPostcard && dates.length) {
         const [released] = await tx.select({ batchDate: fulfillmentExports.batchDate }).from(fulfillmentExports)
           .where(and(inArray(fulfillmentExports.batchDate, dates), eq(fulfillmentExports.exportKind, "Main"),

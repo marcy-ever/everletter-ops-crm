@@ -56,7 +56,7 @@ export async function syncScheduleRows(
   return { existing: expected.length - pending.length, missing: pending.length };
 }
 
-export function smartsheetSchedule(token: string, sheetId: string) {
+export function smartsheetSchedule(token: string, sheetId: string, expectedName?: string) {
   if (!token || !/^\d+$/.test(sheetId)) throw new Error("Configure the Smartsheet API token and schedule sheet ID.");
   const url = "https://api.smartsheet.com/2.0/sheets/" + sheetId;
   const headers = { Authorization: "Bearer " + token, "Content-Type": "application/json" };
@@ -71,6 +71,7 @@ export function smartsheetSchedule(token: string, sheetId: string) {
   return {
     async read(): Promise<SheetRow[]> {
       const sheet = await request("?includeAll=true");
+      if (expectedName && (String(sheet.id) !== sheetId || sheet.name !== expectedName)) throw new Error("Unexpected Smartsheet schedule.");
       if (!Array.isArray(sheet.rows) || sheet.rows.length !== sheet.totalRowCount || !Array.isArray(sheet.columns)) {
         throw new Error("Smartsheet did not return the complete schedule.");
       }

@@ -32,7 +32,7 @@ test("a confirmed Squarespace review creates the customer, subscription, order, 
   const db = getDb();
   await truncateAllTables(db);
   await db.delete(auditEvents);
-  const order = { id: "sq-import-1", orderNumber: "202", createdOn: "2026-09-01T12:00:00Z", customerName: "Taylor Customer", customerEmail: "Taylor@Example.test", shippingAddress: "10 Pine St", addressLine1: "10 Pine St", city: "Denver", addressState: "CO", postalCode: "80202", billingAddress: "99 Buyer Lane", billingAddressLine1: "99 Buyer Lane", billingCity: "Boulder", billingState: "CO", billingPostalCode: "80301", billingCountry: "US", products: ["Letters from Ringo"], details: [], paymentState: "PAID", fulfillmentStatus: "PENDING", testMode: false, recipientName: "Jamie", character: "Ringo", plan: "6-month", giftMessage: "Love from Grandma", existing: false, warnings: [] };
+  const order = { id: "sq-import-1", orderNumber: "202", createdOn: "2025-09-01T12:00:00Z", customerName: "Taylor Customer", customerEmail: "Taylor@Example.test", shippingAddress: "10 Pine St", addressLine1: "10 Pine St", city: "Denver", addressState: "CO", postalCode: "80202", billingAddress: "99 Buyer Lane", billingAddressLine1: "99 Buyer Lane", billingCity: "Boulder", billingState: "CO", billingPostalCode: "80301", billingCountry: "US", products: ["Letters from Ringo"], details: [], paymentState: "PAID", fulfillmentStatus: "PENDING", testMode: false, recipientName: "Jamie", character: "Ringo", plan: "6-month", giftMessage: "Love from Grandma", existing: false, warnings: [] };
   const staged = await stage(new Request("http://localhost/api/squarespace-reviews", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ order }) }));
   const reviewId = (await staged.json()).reviewId;
   const input = { email: "taylor@example.test", customerName: "Taylor Customer", recipientName: "Jamie", addressLine1: "10 Pine St", addressLine2: "", city: "Denver", addressState: "CO", postalCode: "80202", character: "Ringo", plan: "6-month" };
@@ -220,10 +220,10 @@ test("a renewal counts an existing mailing and creates only the missing letter o
   const input = { email: "renewal@example.test", customerName: "Test Buyer", recipientName: "Test Recipient", addressLine1: "10 Example St", addressLine2: "", city: "Denver", addressState: "CO", postalCode: "80202", character: "Ringo", plan: "Month-to-month" };
   await db.insert(subscribers).values({ id: "SUB-RENEWAL", name: input.customerName, email: input.email });
   await db.insert(subscriptions).values({ id: "PLAN-RENEWAL", subscriberId: "SUB-RENEWAL", recipientName: input.recipientName, character: input.character, termType: input.plan, totalLettersExpected: 13, status: "Active" });
-  const existing = { id: "ORD-HISTORY::Ringo::13", appMailingId: "MAIL-EXISTING", subscriptionId: "PLAN-RENEWAL", recipientName: input.recipientName, letterNumber: 13, scheduledDate: "2026-12-15", status: "To Prepare", active: true, notes: "Already sent to printer" };
+  const existing = { id: "ORD-HISTORY::Ringo::13", appMailingId: "MAIL-EXISTING", subscriptionId: "PLAN-RENEWAL", recipientName: input.recipientName, letterNumber: 13, scheduledDate: "2027-01-15", status: "To Prepare", active: true, notes: "Already sent to printer" };
   await db.insert(mailings).values(existing);
-  const order = { id: "sq-renewal", orderNumber: "9100", createdOn: "2026-12-10T12:00:00Z", customerName: input.customerName, customerEmail: input.email, shippingAddress: input.addressLine1, products: ["Ringo Monthly Subscription"], details: [], paymentState: "PAID", recipientName: input.recipientName, character: input.character, plan: input.plan, existing: false, warnings: [] };
-  const historical = { ...order, id: "sq-historical-renewal", orderNumber: "9090", createdOn: "2026-11-10T12:00:00Z" };
+  const order = { id: "sq-renewal", orderNumber: "9100", createdOn: "2027-01-10T12:00:00Z", customerName: input.customerName, customerEmail: input.email, shippingAddress: input.addressLine1, products: ["Ringo Monthly Subscription"], details: [], paymentState: "PAID", recipientName: input.recipientName, character: input.character, plan: input.plan, existing: false, warnings: [] };
+  const historical = { ...order, id: "sq-historical-renewal", orderNumber: "9090", createdOn: "2026-12-10T12:00:00Z" };
   const historicalStage = await stage(new Request("http://localhost/api/squarespace-reviews", { method: "POST", body: JSON.stringify({ order: historical }) }));
   const historicalReviewId = (await historicalStage.json()).reviewId;
   const historicalPreview = await importReview(new Request("http://localhost/api/squarespace-reviews/import", { method: "POST", body: JSON.stringify({ reviewId: historicalReviewId, input, preview: true }) }));
@@ -239,13 +239,13 @@ test("a renewal counts an existing mailing and creates only the missing letter o
   const previewResponse = await importReview(request({ preview: true, existingLetterNumber: 13 }));
   assert.equal(previewResponse.status, 200);
   const preview = await previewResponse.json();
-  assert.deepEqual(preview.existingMailing, { id: existing.id, letterNumber: 13, scheduledDate: "2026-12-15" });
+  assert.deepEqual(preview.existingMailing, { id: existing.id, letterNumber: 13, scheduledDate: "2027-01-15" });
   assert.equal(preview.firstLetter, 14);
-  assert.deepEqual(preview.dates, ["2027-01-01"]);
+  assert.deepEqual(preview.dates, ["2027-02-01"]);
   assert.equal((await db.select().from(mailings)).length, 1);
   assert.equal((await importReview(request({ existingLetterNumber: 13 }))).status, 409);
   const confirm = () => importReview(request({ existingLetterNumber: 13, expected: preview.confirmation }));
-  const [archive] = await db.insert(fulfillmentExports).values({ batchDate: "2027-01-01", batchName: "Synthetic handoff", exportKind: "Main", designGroup: "Ringo_A7", rowCount: 1, snapshot: [] }).returning();
+  const [archive] = await db.insert(fulfillmentExports).values({ batchDate: "2027-02-01", batchName: "Synthetic handoff", exportKind: "Main", designGroup: "Ringo_A7", rowCount: 1, snapshot: [] }).returning();
   const blocked = await confirm();
   assert.equal(blocked.status, 409);
   assert.match((await blocked.json()).error, /main printer export already exists/);
@@ -256,7 +256,7 @@ test("a renewal counts an existing mailing and creates only the missing letter o
   assert.equal((await confirm()).status, 409);
   const rows = (await db.select().from(mailings)).sort((a, b) => a.letterNumber - b.letterNumber);
   assert.deepEqual(rows.map(({ letterNumber, scheduledDate, status }) => [letterNumber, scheduledDate, status]), [
-    [13, "2026-12-15", "To Prepare"], [14, "2027-01-01", "To Prepare"],
+    [13, "2027-01-15", "To Prepare"], [14, "2027-02-01", "To Prepare"],
   ]);
   assert.equal(rows[0].id, existing.id);
   assert.equal(rows[0].notes, existing.notes);
@@ -396,7 +396,8 @@ test("four late-December notices stage once and preserve the closed January 1 ba
   const request = (options) => review(new Request("http://localhost/api/squarespace-reviews/import", {
     method: "POST", body: JSON.stringify({ reviewId: gift.id, input, ...options }),
   }));
-  const stale = await (await request({ preview: true })).json();
+  const stale = { dates: ["2027-01-01"], confirmation: "stale-january-1-preview" };
+  assert.equal((await request({ preview: true })).status, 409);
   assert.equal(stale.dates[0], "2027-01-01");
   const [archive] = await db.insert(fulfillmentExports).values(archived).returning();
   assert.equal((await request({ preview: true })).status, 409);
@@ -423,6 +424,7 @@ test("four late-December notices stage once and preserve the closed January 1 ba
   const config = { SMARTSHEET_SYNC_ENABLED: "false", SMARTSHEET_API_TOKEN: "synthetic", SMARTSHEET_SCHEDULE_ID: "123" };
   const previous = Object.fromEntries(Object.keys(config).map((key) => [key, process.env[key]]));
   let writes = 0;
+  let sheetName = "Everletter Mailing Schedule";
   Object.assign(process.env, config);
   globalThis.fetch = async (url, options) => {
     assert.match(String(url), /^https:\/\/api\.smartsheet\.com\/2\.0\/sheets\/123\b/);
@@ -434,13 +436,24 @@ test("four late-December notices stage once and preserve the closed January 1 ba
       saved.push(...pending);
       return Response.json({});
     }
-    return Response.json({ columns, rows: saved, totalRowCount: saved.length });
+    return Response.json({ id: 123, name: sheetName, columns, rows: saved, totalRowCount: saved.length });
   };
   try {
     await assert.rejects(runSmartsheetPilot("9101", "2027-01-01", true), /approved standard mailing schedule/);
-    assert.deepEqual(await runSmartsheetPilot("09101", "2027-01-15", false), { existing: 1, missing: 11 });
+    const { POST: postPilot } = await import("../app/api/smartsheet-order/route.ts");
+    assert.equal((await postPilot(new Request("http://localhost/api/smartsheet-order", {
+      method: "POST", body: JSON.stringify({ action: "sync" }),
+    }))).status, 403);
+    sheetName = "Different Schedule";
+    await assert.rejects(runSmartsheetPilot("09101", "2027-01-15", false, {}), /Unexpected Smartsheet schedule/);
+    sheetName = "Everletter Mailing Schedule";
+    const preview = await runSmartsheetPilot("09101", "2027-01-15", false, {});
+    assert.equal(preview.existing, 1);
+    assert.equal(preview.missing, 11);
+    assert.deepEqual(preview.rows.map((row) => row.shipDate), plan.dates);
+    await assert.rejects(runSmartsheetPilot("09101", "2027-01-15", true, {}), /Preview the current order/);
     assert.equal(writes, 0);
-    assert.deepEqual(await runSmartsheetPilot("9101", "2027-01-15", true), { existing: 1, missing: 11 });
+    assert.equal((await runSmartsheetPilot("9101", "2027-01-15", true, { confirmation: preview.confirmation })).missing, 11);
     assert.deepEqual(await runSmartsheetPilot("9101", "2027-01-15", true), { existing: 12, missing: 0 });
     assert.equal(writes, 1);
     assert.equal(saved.length, 13);

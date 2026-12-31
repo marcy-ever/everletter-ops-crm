@@ -30,6 +30,7 @@
 // explicit escapeHtml() calls - same protection, no manual call needed
 // (see Automation.tsx's own header for the same note).
 
+import SmartsheetOrder from "./SmartsheetOrder";
 import { formatDate } from "@/lib/domain/format";
 import { batchDatesForOrder } from "@/lib/domain/batch-dates";
 import { exceptionReviewKey } from "@/lib/domain/keys";
@@ -67,6 +68,7 @@ export default function Exceptions({ rows, workflow, onReview, onCustomerClick, 
         <span className="panel-count">{newOrders ? orderState?.reviews.length ?? 0 : rows.length + (workflow ? orderState?.reviews.length ?? 0 : 0)} open</span>
       </div>
       {!newOrders && <BatchPhotoReviews state={photoReviews} onConfirm={onConfirmPhotoReview} onDelete={onDeletePhotoReview} today={today} />}
+      {newOrders && <SmartsheetOrder />}
       <SquarespaceReviews state={orderState} onImport={onImportSquarespaceReview} onIgnore={onIgnoreSquarespaceReview} onCustomerClick={onCustomerClick} />
       {!newOrders && <div className="exception-list">
         {rows.length ? (
