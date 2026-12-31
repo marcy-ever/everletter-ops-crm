@@ -1,4 +1,5 @@
 import { auth } from "@/auth";
+import { matchesCrmOrigin } from "@/lib/server/crm-origin";
 import { getRoleForEmail } from "@/lib/allowlist";
 import { runSmartsheetPilot } from "@/lib/server/smartsheet-schedule-worker";
 
@@ -7,7 +8,7 @@ export async function POST(request: Request) {
   if (getRoleForEmail(session?.user?.email) !== "owner") {
     return Response.json({ error: "Only a CRM owner can sync an order." }, { status: 403 });
   }
-  if (request.headers.get("origin") !== new URL(request.url).origin) {
+  if (!matchesCrmOrigin(request.headers.get("origin"))) {
     return Response.json({ error: "Open this action from the CRM." }, { status: 403 });
   }
   const input = await request.json().catch(() => null);
