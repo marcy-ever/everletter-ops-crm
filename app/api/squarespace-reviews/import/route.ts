@@ -50,8 +50,9 @@ export async function POST(request: Request) {
       const subscriptionMatches = !subscriber || isBirthdayPostcard || isNorthPole ? [] : await tx.select().from(subscriptions).where(and(eq(subscriptions.subscriberId, subscriber.id), sql`lower(${subscriptions.recipientName}) = ${input.recipientName.trim().toLowerCase()}`, inArray(sql`lower(trim(${subscriptions.character}))`, renewalCharacterKeys(input.character, input.plan)))).limit(2);
       if (subscriptionMatches.length > 1) throw new ImportError(409, "This customer has duplicate matching subscriptions. Please resolve them first.");
       let subscription = subscriptionMatches[0];
-      const mailingCharacter = subscription?.character ?? input.character;
       const existingMailings = subscription ? await tx.select({ id: mailings.id, active: mailings.active, letterNumber: mailings.letterNumber, scheduledDate: mailings.scheduledDate }).from(mailings).where(eq(mailings.subscriptionId, subscription.id)).for("update") : [];
+      const mailingCharacter = existingMailings.some(({ id }) => /::New Ringo::\d+$/.test(id))
+        ? "New Ringo" : subscription?.character ?? input.character;
       const firstLetter = Math.max(0, ...existingMailings.map((row) => row.letterNumber || 0)) + 1;
       const plannedCount = subscription && input.plan === "Month-to-month"
         ? 2
@@ -134,7 +135,7 @@ export async function POST(request: Request) {
         const sourceRow = String(1_000_000_000 + review.id * 100 + index);
         const birthdayNote = isBirthdayPostcard ? `; BIRTHDAY: ${birthdayDate}; POSTCARD FROM: ${postcardSender}` : "";
         const northPoleNote = isNorthPole ? `; NORTH POLE CHILD FIRST NAME: ${String(input.childFirstName || "").trim()}; PREFERRED WOODLAND CHARACTER: ${String(input.preferredWoodlandCharacter || "").trim() || "None selected"}; NORTH POLE PERSONALIZATION: ${String(input.northPolePersonalization || "").trim() || "None provided"}` : "";
-        await tx.insert(mailings).values({ id: `${orderId}::${mailingCharacter}::${letterNumber}`, subscriptionId: subscription.id, appMailingId: buildMailingId({ orderId, recipientId, character: mailingCharacter, letterNumber, sourceRow }), lastSourceRow: sourceRow, letterNumber, scheduledDate: dates[index], status: "To Prepare", active: true, notes: `Imported from Squarespace order #${remote.orderNumber}${birthdayNote}${northPoleNote}`, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null });
+        await tx.insert(mailings).values({ id: `${orderId}::${mailingCharacter}::${letterNumber}`, subscriptionId: subscription.id, appMailingId: buildMailingId({ orderId, recipientId, character: mailingCharacter, letterNumber, sourceRow }), lastSourceRow: sourceRow, letterNumber, scheduledDate: dates[index], status: "To Prepare", active: true, notes: `Imported from Squarespace order #${remote.orderNumber}${birthdayNote}${northPoleNote}${mailingCharacter === "New Ringo" ? "; New Ringo edition." : ""}`, recipientName: input.recipientName.trim(), addressLine1: input.addressLine1.trim(), addressLine2: input.addressLine2.trim() || null, city: input.city.trim() || null, state: input.addressState.trim() || null, zip: input.postalCode.trim() || null });
       }
       if (existingMailing) {
         await tx.insert(auditEvents).values({ actorEmail, kind: "squarespaceRenewalCredit", itemKey: existingMailing.id, newValue: orderId });

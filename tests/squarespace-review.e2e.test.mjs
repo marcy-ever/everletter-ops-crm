@@ -465,3 +465,116 @@ test("four late-December notices stage once and preserve the closed January 1 ba
     }
   }
 });
+
+test("legacy renewal recovers frozen history once and syncs only the paid new letters", { skip }, async () => {
+  const { getDb } = await import("../db/index.ts");
+  const { fulfillmentControls, fulfillmentExports, mailings, orders, squarespaceOrderReviews, subscribers, subscriptions } = await import("../db/schema/index.ts");
+  const { reconcileLegacyRingo } = await import("../lib/server/legacy-ringo-renewal.ts");
+  const { runSmartsheetPilot } = await import("../lib/server/smartsheet-schedule-worker.ts");
+  const db = getDb();
+  await truncateAllTables(db);
+  const recipient = "Synthetic Recipient";
+  const email = "synthetic@example.test";
+  const address = { addressLine1: "1 Example St", city: "Denver", state: "CO", zip: "80202" };
+  await db.insert(subscribers).values({ id: "legacy-customer", name: "Synthetic Buyer", email });
+  await db.insert(subscriptions).values({ ...address, id: "legacy-sub", subscriberId: "legacy-customer",
+    recipientName: recipient, character: "Ringo", termType: "Month-to-month", status: "Active", totalLettersExpected: 18 });
+  await db.insert(orders).values({ id: "ORD-9200", externalOrderNumber: "9200", subscriptionId: "legacy-sub" });
+  const dates = Array.from({ length: 20 }, (_, i) => i === 19 ? "2027-01-01" : i === 18 ? "2026-12-15" :
+    new Date(Date.UTC(2026, 2 + Math.floor(i / 2), i % 2 ? 15 : 1)).toISOString().slice(0, 10));
+  await db.insert(mailings).values(dates.slice(0, 18).map((scheduledDate, i) => ({
+    ...address, id: `ORD-9200::Ringo::${i + 1}`, appMailingId: `historic-${i + 1}`, subscriptionId: "legacy-sub",
+    recipientName: recipient, letterNumber: i + 1, scheduledDate, status: "Mailed", active: true,
+  })));
+  await db.insert(squarespaceOrderReviews).values({ orderNumber: "9201", squarespaceOrderId: "legacy-renewal", snapshot: {
+    id: "legacy-renewal", orderNumber: "9201", createdOn: "2027-01-01T12:00:00Z", customerName: "Synthetic Buyer",
+    customerEmail: email, recipientName: recipient, shippingAddress: "1 Example St, Denver, CO 80202",
+    addressLine1: address.addressLine1, city: address.city, addressState: address.state, postalCode: address.zip,
+    products: ["Ringo Monthly Subscription"], details: [], paymentState: "PAID", character: "Ringo",
+    plan: "Month-to-month", giftMessage: "Synthetic gift note", existing: false, warnings: [],
+  } });
+  const [archive] = await db.insert(fulfillmentExports).values({ batchDate: "2027-01-01", batchName: "Synthetic frozen packet",
+    exportKind: "Main", designGroup: "Ringo_A7", rowCount: 1, snapshot: [{ letter: 20 }] }).returning();
+  let sheet = dates.map((shipDate, i) => ({ "Order ID": 9200, "Letter Number": i + 1, "Ship Date": shipDate,
+    "Customer Name and Address": recipient + "\n1 Example St, Denver, CO 80202", Character: "New Ringo",
+    "Active?": true, Email: email, Status: i === 19 ? "To Prepare" : "Mailed" }));
+  const readSheet = async () => sheet;
+  const input = { orderNumber: "09201", firstDate: "2027-01-15" };
+  const oldFetch = globalThis.fetch;
+  const config = { SMARTSHEET_SYNC_ENABLED: "false", SMARTSHEET_API_TOKEN: "synthetic", SMARTSHEET_SCHEDULE_ID: "123" };
+  const old = Object.fromEntries(Object.keys(config).map((key) => [key, process.env[key]]));
+  Object.assign(process.env, config);
+  try {
+    await db.insert(subscriptions).values({ ...address, id: "parallel-sub", subscriberId: "legacy-customer",
+      recipientName: recipient, character: "New Ringo", termType: "Month-to-month", status: "Active", totalLettersExpected: 18 });
+    await db.insert(orders).values({ id: "ORD-9299", externalOrderNumber: "9299", subscriptionId: "parallel-sub", amount: "20.00" });
+    await db.insert(mailings).values({ ...address, id: "ORD-9299::New Ringo::18", appMailingId: "parallel-18",
+      subscriptionId: "parallel-sub", recipientName: recipient, letterNumber: 18, scheduledDate: dates[17], status: "Mailed", active: true });
+    await assert.rejects(reconcileLegacyRingo(input, email, async () => assert.fail("Ambiguous subscription must never read Smartsheet")),
+      /one active matching CRM subscription/);
+    const { POST: importReview } = await import("../app/api/squarespace-reviews/import/route.ts");
+    const [review] = await db.select().from(squarespaceOrderReviews);
+    const generic = await importReview(new Request("http://localhost/api/squarespace-reviews/import", { method: "POST", body: JSON.stringify({
+      reviewId: review.id, preview: true, firstShipDate: input.firstDate,
+      input: { email, customerName: "Synthetic Buyer", recipientName: recipient, addressLine1: address.addressLine1,
+        addressLine2: "", city: address.city, addressState: address.state, postalCode: address.zip,
+        character: "Ringo", plan: "Month-to-month" },
+    }) }));
+    assert.equal(generic.status, 409);
+    assert.match((await generic.json()).error, /duplicate matching subscriptions/);
+    assert.deepEqual((await db.select({ id: subscriptions.id }).from(subscriptions)).map(({ id }) => id).sort(), ["legacy-sub", "parallel-sub"]);
+    assert.equal((await db.select().from(orders)).length, 2);
+    assert.equal((await db.select().from(mailings)).length, 19);
+    assert.equal((await db.select().from(squarespaceOrderReviews))[0].status, "Pending");
+    await db.delete(mailings).where(eq(mailings.subscriptionId, "parallel-sub"));
+    await db.delete(orders).where(eq(orders.subscriptionId, "parallel-sub"));
+    await db.delete(subscriptions).where(eq(subscriptions.id, "parallel-sub"));
+
+    const preview = await reconcileLegacyRingo(input, email, readSheet);
+    assert.deepEqual(preview.proposed, [{ letter: 21, date: "2027-01-15" }, { letter: 22, date: "2027-02-01" }]);
+    assert.equal(preview.requiresFrozenPacketVerification, true);
+    const approved = { ...input, confirmation: preview.confirmation, frozenPacketVerified: true };
+    await assert.rejects(reconcileLegacyRingo({ ...approved, frozenPacketVerified: false }, email, readSheet), /verify the frozen packet/);
+    await assert.rejects(reconcileLegacyRingo({ ...approved, firstDate: "2027-02-01" }, email, readSheet), /Preview again/);
+    sheet[19].Character = "Different Ringo Edition";
+    await assert.rejects(reconcileLegacyRingo(approved, email, readSheet), /edition mismatch/);
+    sheet[19].Character = "New Ringo";
+    assert.equal((await db.select().from(mailings)).length, 18);
+    const attempts = await Promise.allSettled([reconcileLegacyRingo(approved, email, readSheet), reconcileLegacyRingo(approved, email, readSheet)]);
+    assert.equal(attempts.filter((entry) => entry.status === "fulfilled").length, 1);
+    assert.equal((await db.select().from(subscriptions)).length, 1);
+    const updated = (await db.select().from(mailings)).filter((row) => row.letterNumber > 18).sort((a, b) => a.letterNumber - b.letterNumber);
+    assert.deepEqual(updated.map(({ letterNumber, status }) => [letterNumber, status]), [[19, "Mailed"], [20, "To Prepare"], [21, "To Prepare"], [22, "To Prepare"]]);
+    const frozen = (await db.select().from(fulfillmentControls)).find((row) => row.mailingId === updated[1].id);
+    assert.equal(frozen.excludeFromPrinter, true);
+    assert.equal(frozen.mailingEligible, false);
+    assert.deepEqual((await db.select().from(fulfillmentExports))[0], archive);
+
+    const names = ["Order ID", "Original Order date", "Customer Name and Address", "Character", "Letter Number", "Ship Date", "Subscription", "Status", "Active?", "Email", "Notes"];
+    const columns = names.map((title, index) => ({ title, id: index + 1 }));
+    let writes = 0;
+    globalThis.fetch = async (_url, options) => {
+      if (options.method === "POST") {
+        writes++;
+        const rows = JSON.parse(options.body).map(({ cells }) => Object.fromEntries(cells.map(({ columnId, value }) => [names[columnId - 1], value])));
+        assert.deepEqual(rows.map((row) => [row["Order ID"], row.Character, row["Letter Number"]]), [["9201", "New Ringo", 21], ["9201", "New Ringo", 22]]);
+        assert.deepEqual(rows.map((row) => row.Notes), ["Synthetic gift note", undefined]);
+        sheet = [...sheet, ...rows];
+      }
+      return Response.json({ id: 123, name: "Everletter Mailing Schedule", columns, totalRowCount: sheet.length,
+        rows: sheet.map((row) => ({ cells: columns.map(({ id, title }) => ({ columnId: id, value: row[title] })) })) });
+    };
+    const sync = await runSmartsheetPilot("9201", "2027-01-15", false, {});
+    assert.equal(sync.missing, 2);
+    await runSmartsheetPilot("9201", "2027-01-15", true, { confirmation: sync.confirmation });
+    const replay = await runSmartsheetPilot("9201", "2027-01-15", false, {});
+    assert.equal(replay.existing, 2);
+    await runSmartsheetPilot("9201", "2027-01-15", true, { confirmation: replay.confirmation });
+    assert.equal(writes, 1);
+  } finally {
+    globalThis.fetch = oldFetch;
+    for (const [key, value] of Object.entries(old)) {
+      if (value === undefined) delete process.env[key]; else process.env[key] = value;
+    }
+  }
+});

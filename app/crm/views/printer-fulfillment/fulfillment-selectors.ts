@@ -200,6 +200,8 @@ const VERIFIED_INSIDE_RULES: Record<string, string> = {
 };
 
 export function printerSeriesName(mailing: Pick<EffectiveMailing, "character" | "notes">): string {
+  if (mailing.character === "New Ringo" ||
+      (mailing.character === "Ringo" && /(?:^|;\s*)New Ringo edition\./.test(mailing.notes || ""))) return "Ringo - New";
   if (mailing.character === "Old Marley") return "Marley - Legacy";
   if (mailing.character === "Gazette") return "Gazette";
   if (mailing.character === "New Oliver") return "Oliver - New";

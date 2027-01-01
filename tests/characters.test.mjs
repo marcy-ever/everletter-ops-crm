@@ -105,6 +105,8 @@ test("monthly Oliver checkout can continue New Oliver without matching Old Olive
   assert.deepEqual(renewalCharacterKeys("Oliver", "Month-to-month"), ["oliver", "new oliver"]);
   assert.deepEqual(renewalCharacterKeys("Oliver", "6-month"), ["oliver"]);
   assert.deepEqual(renewalCharacterKeys("Old Oliver", "Month-to-month"), ["old oliver"]);
+  assert.deepEqual(renewalCharacterKeys("Ringo", "Month-to-month"), ["ringo", "new ringo"]);
+  assert.deepEqual(renewalCharacterKeys("Ringo", "6-month"), ["ringo"]);
 });
 
 test("postcard scheduling uses the next birthday and preserves explicit mail dates", async () => {

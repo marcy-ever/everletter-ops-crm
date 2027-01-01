@@ -49,11 +49,12 @@ async function orderSchedule(tx: Transaction, orderId: string) {
     orderDate: order.orderedAt!.toISOString().slice(0, 10),
     recipient: mailing.recipientName,
     address: [mailing.addressLine1, mailing.addressLine2, mailing.city, [mailing.state, mailing.zip].filter(Boolean).join(" ")].filter(Boolean).join(", "),
-    character: subscription.character,
+    character: mailing.id.startsWith(orderId + "::New Ringo::") ? "New Ringo" : subscription.character,
     letter: mailing.letterNumber!,
     shipDate: mailing.scheduledDate,
     plan: subscription.termType,
     email,
+    giftNote: mailing.id.startsWith(orderId + "::New Ringo::") ? mailing.notes?.split("\nGift message: ")[1] : undefined,
   }));
 }
 

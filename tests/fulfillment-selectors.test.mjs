@@ -161,3 +161,11 @@ test("an earlier in-house postcard cannot replace the January 1 printer batch", 
   assert.equal(data.batchDate, "2027-01-01");
   assert.deepEqual(printerDesignGroups(data, {}, "Main").flatMap((group) => group.rows.map((row) => row.mailing.mailingId)), ["JANUARY"]);
 });
+
+test("recovered New Ringo edition is visible and held until its printer setup is verified", () => {
+  const row = mailing({ character: "Ringo", letterNumber: "21", notes: "New Ringo edition. Imported renewal." });
+  const result = computeFulfillmentData(dataset([row]), {}, new Set(), {}, "2026-11-01", "", "2026-10-17", () => "");
+  assert.equal(result.heldRows[0].seriesName, "Ringo - New");
+  assert.ok(result.heldRows[0].stopReasons.includes("Envelope production profile is not confirmed"));
+  assert.equal(result.readyRows.length, 0);
+});

@@ -22,7 +22,7 @@
     "docker:up": "bash devops/devops.sh up",
     "docker:up:full": "bash devops/devops.sh up-full",
     "docker:down": "bash devops/devops.sh down",
-    "test:smartsheet": "node --experimental-strip-types --test tests/smartsheet-schedule.test.mjs",
+    "test:smartsheet": "node --experimental-strip-types --experimental-loader=./tests/ts-extensionless-loader.mjs --test tests/smartsheet-schedule.test.mjs",
     "sync:smartsheet": "node --experimental-strip-types devops/sync-smartsheet-schedule.mjs",
     "restore:import": "node --experimental-strip-types --experimental-loader=./tests/ts-extensionless-loader.mjs devops/restore-ingestion-event.mjs"
   },

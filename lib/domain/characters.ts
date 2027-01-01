@@ -67,5 +67,7 @@ export function envelopeStockForCharacter(character: unknown): string {
 
 export function renewalCharacterKeys(character: string, plan: string): string[] {
   const key = character.trim().toLowerCase();
-  return plan === "Month-to-month" && key === "oliver" ? [key, "new oliver"] : [key];
+  if (plan === "Month-to-month" && key === "oliver") return [key, "new oliver"];
+  if (plan === "Month-to-month" && key === "ringo") return [key, "new ringo"];
+  return [key];
 }

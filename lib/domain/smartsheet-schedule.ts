@@ -8,6 +8,7 @@ export type ScheduleRow = {
   shipDate: string;
   plan: string;
   email: string;
+  giftNote?: string;
 };
 
 const columns = ["Order ID", "Original Order date", "Customer Name and Address", "Character", "Letter Number", "Ship Date", "Subscription", "Status", "Active?", "Email"] as const;
@@ -41,7 +42,8 @@ export async function syncScheduleRows(
       const [saved] = matches;
       const recipient = normalize(String(saved["Customer Name and Address"] ?? "").split(/\r?\n/, 1)[0]);
       if (matches.length !== 1 || recipient !== normalize(row.recipient) ||
-          normalize(saved.Character) !== normalize(row.character) || saved["Ship Date"] !== row.shipDate) {
+          normalize(saved.Character) !== normalize(row.character) || saved["Ship Date"] !== row.shipDate ||
+          (row.giftNote && normalize(saved.Notes) !== normalize(row.giftNote))) {
         throw new Error("A Smartsheet mailing conflicts with the CRM. Review the order before retrying.");
       }
       return false;
@@ -90,7 +92,13 @@ export function smartsheetSchedule(token: string, sheetId: string, expectedName?
       const body = rows.map((row) => {
         const values = [row.order.replace(/^0+(?=\d)/, ""), row.orderDate, row.recipient + "\n" + row.address,
           row.character, row.letter, row.shipDate, row.plan, "To Prepare", true, row.email];
-        return { toTop: true, cells: columns.map((title, index) => ({ columnId: columnIds.get(title), value: values[index] })) };
+        const cells = columns.map((title, index) => ({ columnId: columnIds.get(title), value: values[index] }));
+        if (row.giftNote) {
+          const columnId = columnIds.get("Notes");
+          if (!columnId) throw new Error("The mailing schedule is missing its Notes column.");
+          cells.push({ columnId, value: row.giftNote });
+        }
+        return { toTop: true, cells };
       });
       await request("/rows?allowPartialSuccess=true", { method: "POST", body: JSON.stringify(body) });
     },

@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { previewLegacyRingo } from "../lib/domain/legacy-ringo-preflight.ts";
 import { matchesCrmOrigin } from "../lib/server/crm-origin.ts";
 import { syncScheduleRows } from "../lib/domain/smartsheet-schedule.ts";
 
@@ -56,4 +57,57 @@ test("accepts only the configured CRM browser origin behind the reverse proxy", 
   }
   assert.equal(matchesCrmOrigin(publicCrm, ""), false);
   assert.equal(matchesCrmOrigin(publicCrm, "invalid"), false);
+});
+
+function legacyFixture() {
+  const dates = Array.from({ length: 20 }, (_, index) => {
+    if (index === 19) return "2027-01-01";
+    const date = new Date(Date.UTC(2026, 2 + Math.floor(index / 2), index % 2 ? 15 : 1));
+    if (index === 18) return "2026-12-15";
+    return date.toISOString().slice(0, 10);
+  });
+  const history = dates.map((date, index) => ({ letter: index + 1, date, status: index === 19 ? "To Prepare" : "Mailed" }));
+  return {
+    order: "09110", baseOrder: "9109", paid: true, orderDate: "2027-01-01", firstDate: "2027-01-15",
+    recipient: "Sample Recipient", address: "10 Example Street Denver CO 80202", email: "buyer@example.test",
+    crm: history.slice(0, 18),
+    sheet: history.map(({ letter, date, status }) => ({
+      "Order ID": 9109, "Letter Number": letter, "Ship Date": date, Status: status,
+      "Customer Name and Address": "Sample Recipient\n10 Example Street, Denver, CO 80202",
+      Email: "buyer@example.test", Character: "New Ringo", "Active?": true,
+    })),
+  };
+}
+
+test("previews a legacy renewal across missing historical rows without changing the frozen packet", () => {
+  const input = legacyFixture();
+  const before = structuredClone(input);
+  const result = previewLegacyRingo(input);
+  assert.deepEqual(result, {
+    edition: "New Ringo",
+    historicalGaps: [
+      { letter: 19, date: "2026-12-15", status: "Mailed" },
+      { letter: 20, date: "2027-01-01", status: "To Prepare" },
+    ],
+    proposed: [{ letter: 21, date: "2027-01-15" }, { letter: 22, date: "2027-02-01" }],
+  });
+  assert.deepEqual(previewLegacyRingo(input), result);
+  assert.deepEqual(input, before);
+});
+
+test("fails closed on a duplicate, wrong edition, address, payment, or frozen date", () => {
+  const cases = [
+    [(x) => x.sheet.push({ "Order ID": "9110.0" }), /already has Smartsheet rows/],
+    [(x) => x.sheet.push({ ...x.sheet[19] }), /unique, contiguous/],
+    [(x) => x.sheet.push({ ...x.sheet[19], "Order ID": 9108 }), /Another Smartsheet order/],
+    [(x) => x.sheet[19].Character = "Ringo", /edition mismatch/],
+    [(x) => x.address = "11 Example Street Denver CO 80202", /address/],
+    [(x) => x.paid = false, /must be paid/],
+    [(x) => x.firstDate = "2027-01-01", /open mailing date/],
+  ];
+  for (const [change, error] of cases) {
+    const input = legacyFixture();
+    change(input);
+    assert.throws(() => previewLegacyRingo(input), error);
+  }
 });
