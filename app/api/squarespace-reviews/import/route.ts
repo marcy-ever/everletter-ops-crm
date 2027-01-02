@@ -7,6 +7,7 @@ import { buildMailingId, buildRecipientId, buildSubscriberId, buildSubscriptionI
 import { plannedLetterCountForOrder } from "@/lib/domain/plans";
 import { birthdayPostcardMailDate, normalizeBirthdayDate, normalizeNorthPolePreviewOrder, normalizePostcardSender, withPostcardSchedule, type SquarespaceImportInput } from "@/lib/domain/squarespace-preview";
 
+import { comparableMailingText } from "@/lib/domain/legacy-ringo-preflight";
 import { renewalCharacterKeys } from "@/lib/domain/characters";
 
 const CHARACTERS = new Set(["Marley", "Old Marley", "Gazette", "North Pole", "Ringo", "Oliver", "Harper", "Penelope", "Marigold", "Seraphine", "Legends", "Teacup Series", "Birthday Postcard"]);
@@ -59,6 +60,19 @@ export async function POST(request: Request) {
         : plannedLetterCountForOrder(input.plan, input.character);
       const orderDate = remote.createdOn.slice(0, 10);
       const lastShipDate = existingMailings.map((row) => row.scheduledDate ?? "").sort().at(-1) ?? "";
+      if (subscription?.character.trim().toLowerCase() === "new oliver" &&
+          remote.character === "Oliver" && remote.plan === "Month-to-month") {
+        if (orderDate >= "2027-01-01" && lastShipDate < "2027-01-01") {
+          throw new ImportError(409, "Verify the missing New Oliver mailing history before importing this renewal.");
+        }
+        const [verifiedCorrection] = await tx.select({ id: auditEvents.id }).from(auditEvents)
+          .where(and(eq(auditEvents.kind, "legacyOliverRenewalAddressCorrection"), eq(auditEvents.itemKey, subscription.id))).limit(1);
+        if (verifiedCorrection &&
+            comparableMailingText([input.addressLine1, input.addressLine2, input.city, input.addressState, input.postalCode].filter(Boolean).join(" ")) !==
+            comparableMailingText([subscription.addressLine1, subscription.addressLine2, subscription.city, subscription.state, subscription.zip].filter(Boolean).join(" "))) {
+          throw new ImportError(409, "Use the verified mailing address on the New Oliver subscription.");
+        }
+      }
       let existingMailing: { id: string; letterNumber: number; scheduledDate: string } | undefined;
       if (existingLetterNumber !== undefined) {
         const matches = existingMailings.filter((row) => row.letterNumber === existingLetterNumber);

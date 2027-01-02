@@ -95,6 +95,26 @@ test("previews a legacy renewal across missing historical rows without changing 
   assert.deepEqual(input, before);
 });
 
+test("New Oliver continues after the frozen packet with a separately confirmed address", () => {
+  const input = legacyFixture();
+  input.edition = "New Oliver";
+  input.sheet.forEach((row) => { row.Character = "New Oliver"; });
+  input.sheet[16].Status = "Assembling";
+  input.crm.find((row) => row.letter === 17).status = "Assembling";
+  assert.throws(() => previewLegacyRingo(input), /confirmed address/);
+  input.correctedAddress = input.address;
+  assert.throws(() => previewLegacyRingo(input), /confirmed address/);
+  input.correctedAddress = "22 Example Street Denver CO 80202";
+  const before = structuredClone(input);
+  const result = previewLegacyRingo(input);
+  assert.equal(result.edition, "New Oliver");
+  assert.deepEqual(result.proposed, [{ letter: 21, date: "2027-01-15" }, { letter: 22, date: "2027-02-01" }]);
+  assert.deepEqual(result.historicalGaps.map(({ letter, status }) => [letter, status]), [[19, "Mailed"], [20, "To Prepare"]]);
+  assert.deepEqual(input, before);
+  input.sheet.push({ ...input.sheet[19], "Order ID": 9108, Character: "Oliver" });
+  assert.throws(() => previewLegacyRingo(input), /Another Smartsheet order/);
+});
+
 test("fails closed on a duplicate, wrong edition, address, payment, or frozen date", () => {
   const cases = [
     [(x) => x.sheet.push({ "Order ID": "9110.0" }), /already has Smartsheet rows/],

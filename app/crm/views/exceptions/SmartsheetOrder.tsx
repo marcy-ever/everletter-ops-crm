@@ -9,6 +9,7 @@ type Preview = {
 
 type HistoryPreview = {
   edition: string;
+  correctedAddress?: string;
   confirmation: string;
   requiresFrozenPacketVerification: boolean;
   historicalGaps: { letter: number; date: string; status: string }[];
@@ -20,6 +21,7 @@ export default function SmartsheetOrder() {
   const [firstDate, setFirstDate] = useState("");
   const [preview, setPreview] = useState<Preview>();
   const [history, setHistory] = useState<HistoryPreview>();
+  const [correction, setCorrection] = useState({ street: "", city: "", state: "", zip: "", customerConfirmed: false });
   const [packetVerified, setPacketVerified] = useState(false);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState("");
@@ -62,7 +64,8 @@ export default function SmartsheetOrder() {
       const response = await fetch("/api/smartsheet-order/history-preview", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ orderNumber, firstDate, confirmation: apply ? history?.confirmation : undefined, frozenPacketVerified: packetVerified }),
+        body: JSON.stringify({ orderNumber, firstDate, confirmation: apply ? history?.confirmation : undefined, frozenPacketVerified: packetVerified,
+          addressCorrection: correction.customerConfirmed ? correction : undefined }),
       });
       const result = await response.json();
       if (!response.ok) throw new Error(result.error);
@@ -88,8 +91,24 @@ export default function SmartsheetOrder() {
           <p>{preview.existing} already in Smartsheet · {preview.missing} to add</p>
           <ul>{preview.rows.map((row) => <li key={row.letter}>{row.character} letter {row.letter} · {row.shipDate}</li>)}</ul>
         </>}
+        <details>
+          <summary>Customer-confirmed New Oliver address correction</summary>
+          {(["street", "city", "state", "zip"] as const).map((field) => <label key={field}>
+            {field} <input value={correction[field]} onChange={(event) => {
+              setCorrection({ ...correction, [field]: event.target.value, customerConfirmed: false });
+              setHistory(undefined);
+              setPacketVerified(false);
+            }} />
+          </label>)}
+          <label><input type="checkbox" checked={correction.customerConfirmed} onChange={(event) => {
+            setCorrection({ ...correction, customerConfirmed: event.target.checked });
+            setHistory(undefined);
+            setPacketVerified(false);
+          }} /> I verified this new mailing address with the customer.</label>
+        </details>
         {history && <>
           <p>{history.edition} · Review recovered history and the two new mailings.</p>
+          {history.correctedAddress && <p>New letters will ship to {history.correctedAddress}.</p>}
           <ul>
             {history.historicalGaps.map((row) => <li key={row.letter}>Missing CRM letter {row.letter} · {row.date} · {row.status}</li>)}
             {history.proposed.map((row) => <li key={row.letter}>Proposed letter {row.letter} · {row.date}</li>)}
@@ -103,7 +122,7 @@ export default function SmartsheetOrder() {
             onClick={() => checkHistory(true)}>Recover history and apply renewal</button>
         </>}
         {!preview && <button type="button" className="profile-button" disabled={!/^\d{1,12}$/.test(orderNumber) || !firstDate}
-          onClick={() => checkHistory(false)}>Check legacy Ringo history</button>}
+          onClick={() => checkHistory(false)}>Check legacy renewal history</button>}
         <button className="profile-button" type="submit">{preview ? "Confirm Smartsheet sync" : "Preview Smartsheet rows"}</button>
       </fieldset>
       <p role="status">{busy ? "Checking Smartsheet…" : message}</p>

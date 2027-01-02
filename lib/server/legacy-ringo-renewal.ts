@@ -7,8 +7,19 @@ import { comparableMailingText, previewLegacyRingo } from "@/lib/domain/legacy-r
 import { smartsheetSchedule } from "@/lib/domain/smartsheet-schedule";
 import { withCheckoutMailingAddress } from "@/lib/domain/squarespace-preview";
 
+export function parseRenewalAddress(value: unknown) {
+  if (!value || typeof value !== "object") return;
+  const input = value as Record<string, unknown>;
+  const { street, city, state, zip } = input;
+  if (input.customerConfirmed !== true || typeof street !== "string" || !street.trim() || street.length > 120 ||
+      typeof city !== "string" || !city.trim() || city.length > 80 ||
+      typeof state !== "string" || !/^[A-Z]{2}$/.test(state) ||
+      typeof zip !== "string" || !/^\d{5}(?:-\d{4})?$/.test(zip)) return;
+  return { addressLine1: street.trim(), addressLine2: null, city: city.trim(), state, zip };
+}
+
 export async function reconcileLegacyRingo(
-  input: { orderNumber: string; firstDate: string; confirmation?: string; frozenPacketVerified?: boolean },
+  input: { orderNumber: string; firstDate: string; confirmation?: string; frozenPacketVerified?: boolean; addressCorrection?: unknown },
   actorEmail: string,
   readSheet = () => smartsheetSchedule(process.env.SMARTSHEET_API_TOKEN ?? "",
     process.env.SMARTSHEET_SCHEDULE_ID ?? "", "Everletter Mailing Schedule").read(),
@@ -29,12 +40,18 @@ export async function reconcileLegacyRingo(
     const [existing] = await db.select({ id: orders.id }).from(orders)
       .where(sql`ltrim(${orders.externalOrderNumber}, '0') = ${number}`).limit(1);
     if (existing) throw new Error("The renewal is already saved.");
+    const isOliver = order.character === "Oliver";
+    const edition = isOliver ? "New Oliver" : "New Ringo";
+    const correction = parseRenewalAddress(input.addressCorrection);
+    if (isOliver ? !correction : input.addressCorrection !== undefined) {
+      throw new Error("New Oliver requires an owner-attested customer address correction.");
+    }
     const date = order.createdOn.slice(0, 10);
     if (order.paymentState !== "PAID" || order.testMode || order.fulfillmentStatus === "CANCELED" ||
         order.warnings.some((warning) => /payment is|canceled|test order/i.test(warning)) ||
-        order.products.length !== 1 || order.character !== "Ringo" || order.plan !== "Month-to-month" ||
+        order.products.length !== 1 || (order.character !== "Ringo" && !isOliver) || order.plan !== "Month-to-month" ||
         !/^\d{4}-\d{2}-\d{2}$/.test(date) || !Number.isFinite(Date.parse(date))) {
-      throw new Error("Expected a paid monthly Ringo renewal.");
+      throw new Error("Expected a supported paid monthly renewal.");
     }
     const email = comparableMailingText(order.customerEmail);
     const recipient = comparableMailingText(order.recipientName);
@@ -43,14 +60,19 @@ export async function reconcileLegacyRingo(
       .innerJoin(subscribers, eq(subscriptions.subscriberId, subscribers.id))
       .where(and(sql`lower(trim(${subscribers.email})) = ${email}`,
         sql`lower(trim(${subscriptions.recipientName})) = ${recipient}`,
-        sql`lower(trim(${subscriptions.character})) in ('ringo', 'new ringo')`)).limit(2);
+        inArray(sql`lower(trim(${subscriptions.character}))`, isOliver ? ["oliver", "new oliver", "old oliver"] : ["ringo", "new ringo"]))).limit(2);
     if (matches.length !== 1 || matches[0].subscription.status !== "Active" || !email || !recipient) {
       throw new Error("Expected one active matching CRM subscription.");
     }
     const subscription = matches[0].subscription;
+    if (isOliver && comparableMailingText(subscription.character) !== "new oliver") {
+      throw new Error("Expected the existing New Oliver edition.");
+    }
     const address = [order.addressLine1, order.addressLine2, order.city, order.addressState, order.postalCode].filter(Boolean).join(" ");
     const savedAddress = [subscription.addressLine1, subscription.addressLine2, subscription.city, subscription.state, subscription.zip].filter(Boolean).join(" ");
-    if (!order.addressLine1 || !order.postalCode || comparableMailingText(address) !== comparableMailingText(savedAddress)) {
+    const corrected = correction && [correction.addressLine1, correction.city, correction.state, correction.zip].join(" ");
+    if (!order.addressLine1 || !order.postalCode ||
+        ![address, corrected].some((candidate) => candidate && comparableMailingText(candidate) === comparableMailingText(savedAddress))) {
       throw new Error("Checkout and CRM mailing addresses must match.");
     }
     const history = await db.select().from(mailings).where(eq(mailings.subscriptionId, subscription.id))
@@ -62,7 +84,7 @@ export async function reconcileLegacyRingo(
     }
     const result = previewLegacyRingo({
       order: number, baseOrder: base.externalOrderNumber, paid: true, orderDate: date, firstDate: input.firstDate,
-      recipient: order.recipientName, email, address, sheet: await readSheet(),
+      recipient: order.recipientName, email, address, edition, correctedAddress: corrected, sheet: await readSheet(),
       crm: history.map((row) => ({ letter: row.letterNumber!, date: row.scheduledDate, status: row.status })),
     });
     const historical = result.historicalGaps;
@@ -76,8 +98,8 @@ export async function reconcileLegacyRingo(
     if (closed) throw new Error("A proposed mailing belongs to a closed printer batch.");
 
     const confirmation = createHash("sha256").update(JSON.stringify({ reviewId: reviews[0].id, subscription: subscription.id,
-      base: base.id, order, history, result })).digest("hex");
-    if (!input.confirmation) return { ...result, confirmation, requiresFrozenPacketVerification: frozen.length > 0 };
+      base: base.id, order, history, result, correction })).digest("hex");
+    if (!input.confirmation) return { ...result, confirmation, requiresFrozenPacketVerification: frozen.length > 0, correctedAddress: corrected };
     if (input.confirmation !== confirmation || (frozen.length && !input.frozenPacketVerified)) {
       throw new Error("Preview again and verify the frozen packet before applying.");
     }
@@ -97,19 +119,22 @@ export async function reconcileLegacyRingo(
     ];
     for (const [index, row] of additions.entries()) {
       const sourceOrderId = row.historical ? base.id : orderId;
-      const id = `${sourceOrderId}::New Ringo::${row.letter}`;
+      const id = `${sourceOrderId}::${edition}::${row.letter}`;
       const sourceRow = String(1_000_000_000 + reviews[0].id * 100 + index);
       const recoveredNote = row.status === "Mailed" ? "Mailing status recovered from Smartsheet."
         : "Already in frozen January 1 printer packet. Dispatch unconfirmed.";
-      const gift = !row.historical && row.letter === result.proposed[0].letter ? order.giftMessage?.trim() : "";
-      const notes = "New Ringo edition. " + (row.historical ? recoveredNote : `Imported from Squarespace order #${order.orderNumber}`)
+      const gift = !isOliver && !row.historical && row.letter === result.proposed[0].letter ? order.giftMessage?.trim() : "";
+      const notes = `${edition} edition. ` + (row.historical ? recoveredNote : `Imported from Squarespace order #${order.orderNumber}`)
         + (gift ? `\nGift message: ${gift}` : "");
       await db.insert(mailings).values({
         id, subscriptionId: subscription.id, active: true, letterNumber: row.letter, scheduledDate: row.date, status: row.status,
-        appMailingId: buildMailingId({ orderId: sourceOrderId, recipientId, character: "New Ringo", letterNumber: row.letter, sourceRow }),
+        appMailingId: buildMailingId({ orderId: sourceOrderId, recipientId, character: edition, letterNumber: row.letter, sourceRow }),
         lastSourceRow: sourceRow, recipientName: subscription.recipientName,
-        addressLine1: subscription.addressLine1, addressLine2: subscription.addressLine2,
-        city: subscription.city, state: subscription.state, zip: subscription.zip,
+        ...(isOliver && row.historical ? { addressLine1: order.addressLine1, addressLine2: order.addressLine2 || null,
+          city: order.city, state: order.addressState, zip: order.postalCode } : correction ?? {
+          addressLine1: subscription.addressLine1, addressLine2: subscription.addressLine2,
+          city: subscription.city, state: subscription.state, zip: subscription.zip,
+        }),
         notes,
       });
       if (row.historical) {
@@ -121,11 +146,13 @@ export async function reconcileLegacyRingo(
     }
     await db.update(subscriptions).set({
       totalLettersExpected: Math.max(subscription.totalLettersExpected, result.proposed[1].letter),
+      ...correction,
     }).where(eq(subscriptions.id, subscription.id));
     await db.update(squarespaceOrderReviews).set({ status: "Imported", reviewedAt: new Date() })
       .where(eq(squarespaceOrderReviews.id, reviews[0].id));
     await db.insert(auditEvents).values({
-      actorEmail, kind: "legacyRingoRenewal", itemKey: subscription.id, newValue: order.orderNumber,
+      actorEmail, kind: isOliver ? "legacyOliverRenewalAddressCorrection" : "legacyRingoRenewal", itemKey: subscription.id,
+      newValue: correction ? JSON.stringify({ order: order.orderNumber, customerConfirmed: true, previous: savedAddress, corrected }) : order.orderNumber,
     });
     return { ...result, applied: true };
   });
